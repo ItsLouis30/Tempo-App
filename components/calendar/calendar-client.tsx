@@ -30,14 +30,27 @@ interface Reminder {
   sent: boolean
 }
 
-export default function CalendarClient({ tasks }: { tasks: Task[] }) {
+interface CalendarClientProps {
+  userId: string
+  tasks: Task[]
+  initialReminders: Reminder[]
+}
+
+export default function CalendarClient({ userId, tasks, initialReminders }: CalendarClientProps) {
   const supabase = createClient()
 
   const [showReminderForm, setShowReminderForm] = useState(false)
   const [remindAt, setRemindAt] = useState("")
   const [message, setMessage] = useState("")
   const [loadingReminder, setLoadingReminder] = useState(false)
-  const [reminders, setReminders] = useState<Reminder[]>([])
+  const [reminders, setReminders] = useState<Reminder[]>(initialReminders)
+
+  // Al volver al calendario la página trae datos nuevos y este componente puede seguir vivo
+  const [loadedReminders, setLoadedReminders] = useState(initialReminders)
+  if (loadedReminders !== initialReminders) {
+    setLoadedReminders(initialReminders)
+    setReminders(initialReminders)
+  }
 
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
   const [selectedReminder, setSelectedReminder] = useState<Reminder | null>(null);
@@ -120,21 +133,16 @@ export default function CalendarClient({ tasks }: { tasks: Task[] }) {
 
     setLoadingReminder(true)
 
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
-
-    if (!user) {
-      setLoadingReminder(false)
-      return
-    }
-
-    const { error } = await supabase.from("reminders").insert({
-      task_id: selectedTask?.id ?? null,
-      user_id: user.id,
-      remind_at: new Date(remindAt).toISOString(),
-      message,
-    })
+    const { data: reminder, error } = await supabase
+      .from("reminders")
+      .insert({
+        task_id: selectedTask?.id ?? null,
+        user_id: userId,
+        remind_at: new Date(remindAt).toISOString(),
+        message,
+      })
+      .select()
+      .single()
 
     setLoadingReminder(false)
 
@@ -143,13 +151,7 @@ export default function CalendarClient({ tasks }: { tasks: Task[] }) {
       setShowReminderForm(false)
       setRemindAt("")
       setMessage("")
-
-      const { data } = await supabase
-      .from("reminders")
-      .select("*")
-      .eq("user_id", user.id)
-
-    if (data) setReminders(data)
+      setReminders((prev) => [...prev, reminder])
     }
   }
 
@@ -161,27 +163,6 @@ export default function CalendarClient({ tasks }: { tasks: Task[] }) {
     setRemindAt("")
   }, [])
   
-  useEffect(() => {
-  async function loadReminders() {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
-
-    if (!user) return
-
-    const { data, error } = await supabase
-      .from("reminders")
-      .select("*")
-      .eq("user_id", user.id)
-
-    if (!error && data) {
-      setReminders(data)
-    }
-  }
-
-  loadReminders()
-}, [])
-
   const reminderEvents = reminders
   .filter((r) => !r.task_id)
   .map((reminder) => ({

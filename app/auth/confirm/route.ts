@@ -7,7 +7,7 @@ export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const token_hash = searchParams.get("token_hash");
   const type = searchParams.get("type") as EmailOtpType | null;
-  const next = "/auth/login";
+  const next = type === "signup" || type === "email" ? "/auth/confirmed" : "/auth/login";
 
   if (token_hash && type) {
     const supabase = await createClient();

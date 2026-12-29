@@ -1,31 +1,26 @@
-import Link from "next/link";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import Link from "next/link"
+import { MailCheck } from "lucide-react"
+import { AuthMessage } from "@/components/auth/auth-message"
 
 export default function Page() {
   return (
-    <div className="min-h-screen w-full bg-[#4D4D4D] flex min-h-svh w-full items-center justify-center p-6 md:p-10">
-      <div className="w-full max-w-sm">
-        <div className="flex flex-col gap-6">
-          <Card className="bg-[#2B2B2B] text-white shadow-2xl border-none">
-            <CardHeader>
-              <CardTitle className="text-2xl text-white">
-                Gracias por registrarte!
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <p className="text-sm text-white opacity-80">
-                Te has registrado correctamente. Revisa tu correo y confirma tu cuenta.
-              </p>
-            </CardContent>
-          </Card>
-        </div>
-      </div>
-    </div>
-  );
+    <AuthMessage
+      icon={MailCheck}
+      tone="info"
+      title="Falta un paso: revisa tu correo"
+      description={
+        <>
+          <p>Te enviamos un enlace para activar tu cuenta. Ábrelo y podrás entrar a Tempo.</p>
+          <p className="text-sm">¿No lo ves? Espera un par de minutos y mira en la carpeta de spam.</p>
+        </>
+      }
+    >
+      <Link
+        href="/auth/login"
+        className="inline-block text-sm font-semibold text-muted-foreground hover:text-foreground underline-offset-4 hover:underline"
+      >
+        Ya la activé, iniciar sesión
+      </Link>
+    </AuthMessage>
+  )
 }

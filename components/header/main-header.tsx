@@ -18,19 +18,19 @@ async function getHeaderData() {
   
   const supabase = await createClient()
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+  // getClaims comprueba la firma de la sesión sin preguntar a Supabase en cada visita
+  const { data: auth } = await supabase.auth.getClaims()
+  const userId = auth?.claims.sub
 
-  if (!user) {
+  if (!userId) {
     redirect("/auth/login")
   }
 
-  const { data: profile } = await supabase.from("profiles").select("full_name").eq("id", user.id).single()
+  const { data: profile } = await supabase.from("profiles").select("full_name").eq("id", userId).single()
 
   const fullName = profile?.full_name || "Usuario"
   
-  return { fullName, userId: user.id }
+  return { fullName, userId }
 }
 
 export async function MainHeader() {

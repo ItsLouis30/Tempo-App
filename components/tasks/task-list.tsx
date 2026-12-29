@@ -10,8 +10,8 @@ import { SortableTask, TaskDnd, TaskDragHandle, TaskDropZone } from "@/component
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { planTaskMove } from "@/lib/task-order"
 
-import { useState, useEffect } from "react"
-import { Plus, Calendar, ChevronDown, ChevronUp, X, Pencil, Pause, Timer, FileText, Clock, Search, Filter, LayoutGrid, List } from "lucide-react"
+import { useRef, useState } from "react"
+import { Plus, Calendar, ChevronDown, ChevronUp, X, Pencil, Pause, Timer, FileText, Clock, Search, Filter, LayoutGrid, List, SlidersHorizontal } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -73,6 +73,8 @@ async function fetchUserTags(userId: string): Promise<Tag[]> {
 
 type TabType = "descripcion" | "fecha" | "etiquetas"
 
+const EMPTY_TASK = { title: "", description: "", start_date: "", due_date: "", priority: 2 }
+
 export function TaskList({ userId, greeting, firstName }: TaskListProps) {
   const router = useRouter();
   const [isAddingTask, setIsAddingTask] = useState(false)
@@ -90,15 +92,12 @@ export function TaskList({ userId, greeting, firstName }: TaskListProps) {
   const [filterDate, setFilterDate] = useState<string | null>(null)
   const [filterTags, setFilterTags] = useState<string[]>([])
   
-  const [newTask, setNewTask] = useState({
-    title: "",
-    description: "",
-    start_date: "",
-    due_date: "",
-    priority: 2
-  })
+  const [newTask, setNewTask] = useState(EMPTY_TASK)
   const [selectedTags, setSelectedTags] = useState<Tag[]>([])
   const [isSaving, setIsSaving] = useState(false)
+  // Se intentó guardar sin nombre: se explica junto al campo
+  const [titleMissing, setTitleMissing] = useState(false)
+  const titleInputRef = useRef<HTMLInputElement>(null)
   
   // Pomodoro Timer Modal states
   const [selectedTaskIdForPomodoro, setSelectedTaskIdForPomodoro] = useState<string | null>(null)
@@ -184,35 +183,50 @@ export function TaskList({ userId, greeting, firstName }: TaskListProps) {
     return true;
   });
 
-  // Set default dates when opening the form (in Peru timezone)
-  useEffect(() => {
-    if (isAddingTask) {
-      const now = new Date()
-      // Get current time in Peru timezone for the start date
-      const startDate = toDateTimeLocalValue(now.toISOString())
-      
-      // Due date: 3 days from now at 23:59 in Peru time
-      const endDate = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000)
-      // Get the date in Peru timezone and set to 23:59
-      const peruFormatter = new Intl.DateTimeFormat("sv-SE", {
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-        timeZone: "America/Lima"
-      })
-      const datePart = peruFormatter.format(endDate)
-      const dueDateStr = `${datePart}T23:59`
-      
-      setNewTask((prev) => ({
-        ...prev,
-        start_date: startDate,
-        due_date: dueDateStr
-      }))
-    }
-  }, [isAddingTask])
+  // Default dates (in Peru timezone): starts now, due in 3 days at 23:59
+  const getDefaultDates = () => {
+    const now = new Date()
+    const endDate = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000)
+    const datePart = toDateTimeLocalValue(endDate.toISOString()).slice(0, 10)
 
+    return {
+      start_date: toDateTimeLocalValue(now.toISOString()),
+      due_date: `${datePart}T23:59`
+    }
+  }
+
+  const askForTitle = () => {
+    setTitleMissing(true)
+    titleInputRef.current?.focus()
+  }
+
+  // Pasa del campo rápido al formulario completo, con lo que ya se haya escrito
+  const handleOpenDetails = () => {
+    setNewTask((prev) => ({ ...prev, ...getDefaultDates() }))
+    setTitleMissing(false)
+    setIsAddingTask(true)
+  }
+
+  // Guarda la tarea nueva, tanto desde el campo rápido como desde el formulario completo
   const handleSaveTask = async () => {
-    if (!newTask.title.trim()) return
+    if (isSaving) return
+    if (!newTask.title.trim()) {
+      askForTitle()
+      return
+    }
+
+    const isQuickAdd = !isAddingTask
+    const draft = isQuickAdd ? { ...newTask, ...getDefaultDates() } : newTask
+
+    // El campo rápido se vacía ya, para poder escribir la siguiente mientras se guarda
+    if (isQuickAdd) setNewTask(EMPTY_TASK)
+
+    const handleError = (error: unknown) => {
+      console.error("Error creating task:", error)
+      showToast("Error ✖", "No se pudo crear la tarea. Inténtalo de nuevo.")
+      // Devuelve el texto, salvo que ya se esté escribiendo otra tarea
+      if (isQuickAdd) setNewTask((prev) => (prev.title ? prev : { ...prev, title: draft.title }))
+    }
 
     setIsSaving(true)
     try {
@@ -223,19 +237,19 @@ export function TaskList({ userId, greeting, firstName }: TaskListProps) {
         .order("position", { ascending: false })
         .limit(1)
 
-      const newPosition = maxPosData && maxPosData.length > 0 
-        ? maxPosData[0].position + 1 
+      const newPosition = maxPosData && maxPosData.length > 0
+        ? maxPosData[0].position + 1
         : 1
 
       const { data: newTaskData, error } = await supabase
         .from("tasks")
         .insert({
           user_id: userId,
-          title: newTask.title.trim(),
-          description: newTask.description.trim() || null,
-          start_date: newTask.start_date ? toPeruISOString(newTask.start_date) : null,
-          due_date: newTask.due_date ? toPeruISOString(newTask.due_date) : null,
-          priority: newTask.priority,
+          title: draft.title.trim(),
+          description: draft.description.trim() || null,
+          start_date: draft.start_date ? toPeruISOString(draft.start_date) : null,
+          due_date: draft.due_date ? toPeruISOString(draft.due_date) : null,
+          priority: draft.priority,
           position: newPosition,
           status: "pending",
           progress: 0
@@ -244,34 +258,29 @@ export function TaskList({ userId, greeting, firstName }: TaskListProps) {
         .single()
 
       if (error) {
-        console.error("Error creating task:", error)
-        showToast("Error ✖", "No se pudo crear la tarea. Inténtalo de nuevo.")
+        handleError(error)
         return
       }
 
-      showToast("Tarea creada ✔", `"${newTaskData.title}" fue agregada correctamente`
-        )
+      showToast("Tarea creada ✔", `"${newTaskData.title}" fue agregada correctamente`)
 
-      if (selectedTags.length > 0 && newTaskData) {
-        const tagRelations = selectedTags.map((tag) => ({
-          task_id: newTaskData.id,
-          tag_id: tag.id
-        }))
+      if (!isQuickAdd) {
+        if (selectedTags.length > 0) {
+          const { error: tagError } = await supabase
+            .from("task_tags")
+            .insert(selectedTags.map((tag) => ({ task_id: newTaskData.id, tag_id: tag.id })))
 
-        const { error: tagError } = await supabase
-          .from("task_tags")
-          .insert(tagRelations)
-
-        if (tagError) {
-          console.error("Error adding tag relations:", tagError)
+          if (tagError) {
+            console.error("Error adding tag relations:", tagError)
+          }
         }
+
+        handleCancel()
       }
 
-      setNewTask({ title: "", description: "", start_date: "", due_date: "", priority: 2 })
-      setSelectedTags([])
-      setActiveTab("descripcion")
-      setIsAddingTask(false)
       mutate(`tasks-${userId}`)
+    } catch (error) {
+      handleError(error)
     } finally {
       setIsSaving(false)
     }
@@ -351,13 +360,15 @@ export function TaskList({ userId, greeting, firstName }: TaskListProps) {
   }
 
   const handleCancel = () => {
-    setNewTask({ title: "", description: "", start_date: "", due_date: "", priority: 2 })
+    setNewTask(EMPTY_TASK)
+    setTitleMissing(false)
     setSelectedTags([])
     setActiveTab("descripcion")
     setIsAddingTask(false)
   }
 
   const handleStartEdit = (task: Task) => {
+    setTitleMissing(false)
     window.scrollTo({ top: 0, behavior: "smooth" })
     setEditingTaskId(task.id)
     setEditTask({
@@ -373,6 +384,7 @@ export function TaskList({ userId, greeting, firstName }: TaskListProps) {
   }
 
   const handleCancelEdit = () => {
+    setTitleMissing(false)
     setEditingTaskId(null)
     setEditTask({ title: "", description: "", start_date: "", due_date: "", priority: 2 })
     setEditSelectedTags([])
@@ -380,7 +392,11 @@ export function TaskList({ userId, greeting, firstName }: TaskListProps) {
   }
 
   const handleSaveEdit = async () => {
-    if (!editingTaskId || !editTask.title.trim()) return
+    if (!editingTaskId || isSaving) return
+    if (!editTask.title.trim()) {
+      askForTitle()
+      return
+    }
 
     setIsSaving(true)
     try {
@@ -586,28 +602,276 @@ export function TaskList({ userId, greeting, firstName }: TaskListProps) {
 
   return (
     <div className="space-y-8">
-      {/* Header Row: Greeting and Add Task */}
-      <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
-        <div>
-          <h1 className="text-3xl md:text-5xl font-bold mb-2 text-white drop-shadow-md">{greeting}, {firstName}</h1>
-          <p className="text-white/70 md:text-xl font-medium">Hoy es un buen día para avanzar. ¿Qué tienes planeado?</p>
-        </div>
-        
-        {/* Add Task Button */}
-        <button
-          type="button"
-          onClick={() => {
-            setIsAddingTask(true);
-            setEditingTaskId(null);
-            window.scrollTo({ top: 0, behavior: "smooth" });
-          }}
-          className="flex items-center gap-2 px-5 py-2.5 bg-white text-black rounded-full font-medium hover:bg-white/90 transition-all shadow-sm"
-        >
-          <Plus className="w-5 h-5" />
-          Agregar tarea
-        </button>
+      {/* Greeting */}
+      <div>
+        <h1 className="text-3xl md:text-5xl font-bold mb-2 text-white drop-shadow-md">{greeting}, {firstName}</h1>
+        <p className="text-white/70 md:text-xl font-medium">Hoy es un buen día para avanzar.</p>
       </div>
 
+      {/* Unified Task Form (Add/Edit) */}
+      {isAddingTask || editingTaskId !== null ? (
+        <div className="glass-panel p-5 shadow-xl">
+          {(() => {
+            const isEdit = editingTaskId !== null;
+            const currentTask = isEdit ? editTask : newTask;
+            const setCurrentTask = isEdit ? setEditTask : setNewTask;
+            const activeTabState = isEdit ? editActiveTab : activeTab;
+            const setActiveTabState = isEdit ? setEditActiveTab : setActiveTab;
+            const currentSelectedTags = isEdit ? editSelectedTags : selectedTags;
+            const handleRemove = isEdit ? handleRemoveEditTag : handleRemoveTag;
+            const handleSave = isEdit ? handleSaveEdit : handleSaveTask;
+            const handleCancelForm = isEdit ? handleCancelEdit : handleCancel;
+            const setShowTag = isEdit ? setShowEditTagModal : setShowTagModal;
+            const formTitle = isEdit ? "Editar tarea" : "Nueva tarea";
+
+            return (
+              <form
+                noValidate
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  handleSave()
+                }}
+                className="space-y-5"
+              >
+                <h2 className="text-lg font-bold text-white">{formTitle}</h2>
+
+                <div className="space-y-2">
+                  <label htmlFor="task-title" className="block text-sm text-white/70">
+                    Nombre de la tarea
+                  </label>
+                  <Input
+                    id="task-title"
+                    ref={titleInputRef}
+                    autoFocus={!isEdit}
+                    autoComplete="off"
+                    placeholder="Ej.: Entregar el informe"
+                    value={currentTask.title}
+                    onChange={(e) => {
+                      setTitleMissing(false)
+                      setCurrentTask({ ...currentTask, title: e.target.value })
+                    }}
+                    aria-invalid={titleMissing}
+                    aria-describedby={titleMissing ? "task-title-error" : undefined}
+                    className={`h-12 md:text-base font-medium bg-white/5 text-white placeholder:text-white/40 focus-visible:ring-white/40 ${
+                      titleMissing ? "border-red-400" : "border-white/20"
+                    }`}
+                  />
+                  {titleMissing && <TitleError id="task-title-error" />}
+                </div>
+
+                <div className="flex flex-col-reverse md:flex-row items-stretch md:items-start gap-4">
+                  <div className="flex-1 w-full">
+                    {/* Tab Content */}
+                    {activeTabState === "descripcion" && (
+                      <div className="space-y-2">
+                        <label htmlFor="task-description" className="block text-sm text-white/70">Descripción (opcional)</label>
+                        <textarea
+                          id="task-description"
+                          placeholder="Añade detalles, enlaces o lo que quieras recordar..."
+                          value={currentTask.description}
+                          onChange={(e) => setCurrentTask({ ...currentTask, description: e.target.value })}
+                          className="w-full bg-white/5 border border-white/10 rounded-lg p-3 text-sm text-white placeholder:text-white/40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/30 min-h-[100px] resize-none"
+                        />
+                      </div>
+                    )}
+
+                    {activeTabState === "fecha" && (
+                      <div className="flex flex-wrap gap-4">
+                        <div className="space-y-2">
+                          <p className="text-sm text-white/70">Fecha de inicio:</p>
+                          <div className="flex items-center gap-2 bg-white/5 border border-white/10 rounded px-3 py-2">
+                            <input
+                              type="datetime-local"
+                              value={currentTask.start_date}
+                              onChange={(e) => setCurrentTask({ ...currentTask, start_date: e.target.value })}
+                              className="bg-transparent border-none text-sm text-white focus:outline-none [color-scheme:dark][&::-webkit-calendar-picker-indicator]:opacity-50 [&::-webkit-calendar-picker-indicator]:cursor-pointer hover:[&::-webkit-calendar-picker-indicator]:opacity-100 transition-all"
+                            />
+                          </div>
+                        </div>
+                        <div className="space-y-2">
+                          <p className="text-sm text-white/70">Fecha límite:</p>
+                          <div className="flex items-center gap-2 bg-white/5 border border-white/10 rounded px-3 py-2">
+                            <input
+                              type="datetime-local"
+                              value={currentTask.due_date}
+                              onChange={(e) => setCurrentTask({ ...currentTask, due_date: e.target.value })}
+                              className="bg-transparent border-none text-sm text-white focus:outline-none [color-scheme:dark][&::-webkit-calendar-picker-indicator]:opacity-50 [&::-webkit-calendar-picker-indicator]:cursor-pointer hover:[&::-webkit-calendar-picker-indicator]:opacity-100 transition-all"
+                            />
+                          </div>
+                        </div>
+                        <div className="space-y-2">
+                          <p className="text-sm text-white/70">Prioridad:</p>
+                          <div className="relative">
+                            <select
+                              value={currentTask.priority}
+                              onChange={(e) => setCurrentTask({ ...currentTask, priority: Number(e.target.value) })}
+                              className="appearance-none bg-white/5 border border-white/10 rounded px-3 py-2 pr-8 text-sm text-white focus:outline-none focus:ring-1 focus:ring-white/30 cursor-pointer [&>option]:bg-black [&>option]:text-white"
+                            >
+                              <option value={1}>Alta</option>
+                              <option value={2}>Media</option>
+                              <option value={3}>Baja</option>
+                            </select>
+                            <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-4 h-4 text-white/50 pointer-events-none" />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {activeTabState === "etiquetas" && (
+                      <div className="space-y-3">
+                        <p className="text-sm text-white/70">Etiquetas</p>
+                        
+                        {/* Selected Tags Display */}
+                        {currentSelectedTags.length > 0 && (
+                          <div className="flex flex-wrap gap-2 mb-3">
+                            {currentSelectedTags.map((tag) => (
+                              <span
+                                key={tag.id}
+                                className="text-sm px-3 py-1 rounded-full flex items-center gap-2 text-black font-medium"
+                                style={{ backgroundColor: tag.color || "#4A4A4A" }}
+                              >
+                                {tag.name}
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemove(tag.id)}
+                                  className="hover:opacity-70"
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                              </span>
+                            ))}
+                          </div>
+                        )}
+
+                        {/* Add Tag Button */}
+                        <button
+                          type="button"
+                          onClick={() => setShowTag(true)}
+                          className="bg-white/10 hover:bg-white/20 border border-white/10 text-sm text-white px-3 py-1.5 rounded transition-colors"
+                        >
+                          + Añadir
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Tabs */}
+                  <div className="flex flex-row md:flex-col gap-2 w-full md:w-auto md:min-w-[130px] overflow-x-auto pb-2 md:pb-0">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTabState("descripcion")}
+                      className={`whitespace-nowrap text-left px-4 py-2 rounded text-sm transition-colors ${
+                        activeTabState === "descripcion"
+                          ? "bg-white/20 text-white font-medium"
+                          : "bg-transparent text-white/50 hover:bg-white/10"
+                      }`}
+                    >
+                      Descripción
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTabState("fecha")}
+                      className={`whitespace-nowrap text-left px-4 py-2 rounded text-sm transition-colors ${
+                        activeTabState === "fecha"
+                          ? "bg-white/20 text-white font-medium"
+                          : "bg-transparent text-white/50 hover:bg-white/10"
+                      }`}
+                    >
+                      Fecha
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTabState("etiquetas")}
+                      className={`whitespace-nowrap text-left px-4 py-2 rounded text-sm transition-colors ${
+                        activeTabState === "etiquetas"
+                          ? "bg-white/20 text-white font-medium"
+                          : "bg-transparent text-white/50 hover:bg-white/10"
+                      }`}
+                    >
+                      Etiquetas
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex gap-3">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={handleCancelForm}
+                    className="bg-white/10 hover:bg-white/20 text-white border border-white/10"
+                  >
+                    Cancelar
+                  </Button>
+                  <Button
+                    type="submit"
+                    disabled={isSaving}
+                    className="bg-[#FCEE8E] hover:bg-[#FCEE8E]/90 text-black font-medium border-none"
+                  >
+                    {isSaving ? "Guardando..." : "Guardar"}
+                  </Button>
+                </div>
+              </form>
+            );
+          })()}
+        </div>
+      ) : (
+        <form
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault()
+            handleSaveTask()
+          }}
+        >
+          <div
+            className={`flex items-center gap-1 sm:gap-2 rounded-2xl border bg-white/[0.07] p-1.5 sm:p-2 shadow-lg transition-colors focus-within:bg-white/10 ${
+              titleMissing ? "border-red-400" : "border-white/20 focus-within:border-white/50"
+            }`}
+          >
+            <input
+              ref={titleInputRef}
+              type="text"
+              autoComplete="off"
+              enterKeyHint="done"
+              placeholder="¿Qué tienes que hacer?"
+              aria-label="Nombre de la tarea nueva"
+              aria-invalid={titleMissing}
+              aria-describedby={titleMissing ? "quick-task-error" : "quick-task-hint"}
+              value={newTask.title}
+              onChange={(e) => {
+                setTitleMissing(false)
+                setNewTask({ ...newTask, title: e.target.value })
+              }}
+              className="min-w-0 flex-1 bg-transparent px-2 sm:px-3 py-2 text-base md:text-lg text-white placeholder:text-white/60 focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={handleOpenDetails}
+              aria-label="Añadir detalles"
+              className="flex h-10 shrink-0 items-center gap-2 rounded-xl px-2 sm:px-3 text-sm font-medium text-white/70 transition-colors hover:bg-white/10 hover:text-white"
+            >
+              <SlidersHorizontal className="w-4 h-4" />
+              <span className="hidden sm:inline">Detalles</span>
+            </button>
+            <button
+              type="submit"
+              aria-label="Agregar tarea"
+              className="flex h-10 shrink-0 items-center gap-2 rounded-xl bg-white px-2.5 sm:px-4 text-sm font-medium text-black transition-colors hover:bg-white/90"
+            >
+              <Plus className="w-5 h-5" />
+              <span className="hidden sm:inline">Agregar</span>
+            </button>
+          </div>
+          <div className="mt-2 px-3">
+            {titleMissing ? (
+              <TitleError id="quick-task-error" />
+            ) : (
+              <p id="quick-task-hint" className="text-xs text-white/60">
+                Vencerá en 3 días. En Detalles puedes cambiar la fecha y añadir descripción o etiquetas.
+              </p>
+            )}
+          </div>
+        </form>
+      )}
       {/* Toolbar Row */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         {/* Left: Search & Filter */}
@@ -743,192 +1007,6 @@ export function TaskList({ userId, greeting, firstName }: TaskListProps) {
           TUS TAREAS
         </h2>
 
-        {/* Unified Task Form (Add/Edit) */}
-        {(isAddingTask || editingTaskId !== null) && (
-          <div className="glass-panel p-5 space-y-4 shadow-xl mb-6">
-            {(() => {
-              const isEdit = editingTaskId !== null;
-              const currentTask = isEdit ? editTask : newTask;
-              const setCurrentTask = isEdit ? setEditTask : setNewTask;
-              const activeTabState = isEdit ? editActiveTab : activeTab;
-              const setActiveTabState = isEdit ? setEditActiveTab : setActiveTab;
-              const currentSelectedTags = isEdit ? editSelectedTags : selectedTags;
-              const handleRemove = isEdit ? handleRemoveEditTag : handleRemoveTag;
-              const handleSave = isEdit ? handleSaveEdit : handleSaveTask;
-              const handleCancelForm = isEdit ? handleCancelEdit : handleCancel;
-              const setShowTag = isEdit ? setShowEditTagModal : setShowTagModal;
-              const formTitle = isEdit ? "EDITAR TAREA" : "NUEVA TAREA";
-
-              return (
-                <>
-                  <div className="flex flex-col-reverse md:flex-row items-stretch md:items-start gap-4">
-                    <div className="flex-1 w-full">
-                      <div className="flex items-center gap-3 mb-4">
-                        <Checkbox
-                          className="h-5 w-5 rounded border-2 border-white/20"
-                          disabled
-                        />
-                        <Input
-                          placeholder={formTitle}
-                          value={currentTask.title}
-                          onChange={(e) => setCurrentTask({ ...currentTask, title: e.target.value })}
-                          className="bg-transparent border-none text-xl font-bold text-white placeholder:text-white/30 focus-visible:ring-0 p-0 h-auto flex-1"
-                        />
-                      </div>
-
-                      {/* Tab Content */}
-                      {activeTabState === "descripcion" && (
-                        <div className="space-y-2">
-                          <p className="text-sm text-white/70">Descripción</p>
-                          <textarea
-                            placeholder="Escribe una descripción detallada de la tarea..."
-                            value={currentTask.description}
-                            onChange={(e) => setCurrentTask({ ...currentTask, description: e.target.value })}
-                            className="w-full bg-white/5 border border-white/10 rounded-lg p-3 text-sm text-white placeholder:text-white/40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/30 min-h-[100px] resize-none"
-                          />
-                        </div>
-                      )}
-
-                      {activeTabState === "fecha" && (
-                        <div className="flex flex-wrap gap-4">
-                          <div className="space-y-2">
-                            <p className="text-sm text-white/70">Fecha de inicio:</p>
-                            <div className="flex items-center gap-2 bg-white/5 border border-white/10 rounded px-3 py-2">
-                              <input
-                                type="datetime-local"
-                                value={currentTask.start_date}
-                                onChange={(e) => setCurrentTask({ ...currentTask, start_date: e.target.value })}
-                                className="bg-transparent border-none text-sm text-white focus:outline-none [color-scheme:dark][&::-webkit-calendar-picker-indicator]:opacity-50 [&::-webkit-calendar-picker-indicator]:cursor-pointer hover:[&::-webkit-calendar-picker-indicator]:opacity-100 transition-all"
-                              />
-                            </div>
-                          </div>
-                          <div className="space-y-2">
-                            <p className="text-sm text-white/70">Fecha límite:</p>
-                            <div className="flex items-center gap-2 bg-white/5 border border-white/10 rounded px-3 py-2">
-                              <input
-                                type="datetime-local"
-                                value={currentTask.due_date}
-                                onChange={(e) => setCurrentTask({ ...currentTask, due_date: e.target.value })}
-                                className="bg-transparent border-none text-sm text-white focus:outline-none [color-scheme:dark][&::-webkit-calendar-picker-indicator]:opacity-50 [&::-webkit-calendar-picker-indicator]:cursor-pointer hover:[&::-webkit-calendar-picker-indicator]:opacity-100 transition-all"
-                              />
-                            </div>
-                          </div>
-                          <div className="space-y-2">
-                            <p className="text-sm text-white/70">Prioridad:</p>
-                            <div className="relative">
-                              <select
-                                value={currentTask.priority}
-                                onChange={(e) => setCurrentTask({ ...currentTask, priority: Number(e.target.value) })}
-                                className="appearance-none bg-white/5 border border-white/10 rounded px-3 py-2 pr-8 text-sm text-white focus:outline-none focus:ring-1 focus:ring-white/30 cursor-pointer [&>option]:bg-black [&>option]:text-white"
-                              >
-                                <option value={1}>Alta</option>
-                                <option value={2}>Media</option>
-                                <option value={3}>Baja</option>
-                              </select>
-                              <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-4 h-4 text-white/50 pointer-events-none" />
-                            </div>
-                          </div>
-                        </div>
-                      )}
-
-                      {activeTabState === "etiquetas" && (
-                        <div className="space-y-3">
-                          <p className="text-sm text-white/70">Etiquetas</p>
-                          
-                          {/* Selected Tags Display */}
-                          {currentSelectedTags.length > 0 && (
-                            <div className="flex flex-wrap gap-2 mb-3">
-                              {currentSelectedTags.map((tag) => (
-                                <span
-                                  key={tag.id}
-                                  className="text-sm px-3 py-1 rounded-full flex items-center gap-2 text-black font-medium"
-                                  style={{ backgroundColor: tag.color || "#4A4A4A" }}
-                                >
-                                  {tag.name}
-                                  <button
-                                    type="button"
-                                    onClick={() => handleRemove(tag.id)}
-                                    className="hover:opacity-70"
-                                  >
-                                    <X className="w-3 h-3" />
-                                  </button>
-                                </span>
-                              ))}
-                            </div>
-                          )}
-
-                          {/* Add Tag Button */}
-                          <button
-                            type="button"
-                            onClick={() => setShowTag(true)}
-                            className="bg-white/10 hover:bg-white/20 border border-white/10 text-sm text-white px-3 py-1.5 rounded transition-colors"
-                          >
-                            + Añadir
-                          </button>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Tabs */}
-                    <div className="flex flex-row md:flex-col gap-2 w-full md:w-auto md:min-w-[130px] overflow-x-auto pb-2 md:pb-0">
-                      <button
-                        type="button"
-                        onClick={() => setActiveTabState("descripcion")}
-                        className={`whitespace-nowrap text-left px-4 py-2 rounded text-sm transition-colors ${
-                          activeTabState === "descripcion"
-                            ? "bg-white/20 text-white font-medium"
-                            : "bg-transparent text-white/50 hover:bg-white/10"
-                        }`}
-                      >
-                        Descripción
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setActiveTabState("fecha")}
-                        className={`whitespace-nowrap text-left px-4 py-2 rounded text-sm transition-colors ${
-                          activeTabState === "fecha"
-                            ? "bg-white/20 text-white font-medium"
-                            : "bg-transparent text-white/50 hover:bg-white/10"
-                        }`}
-                      >
-                        Fecha
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setActiveTabState("etiquetas")}
-                        className={`whitespace-nowrap text-left px-4 py-2 rounded text-sm transition-colors ${
-                          activeTabState === "etiquetas"
-                            ? "bg-white/20 text-white font-medium"
-                            : "bg-transparent text-white/50 hover:bg-white/10"
-                        }`}
-                      >
-                        Etiquetas
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="flex gap-3">
-                    <Button
-                      variant="secondary"
-                      onClick={handleCancelForm}
-                      className="bg-white/10 hover:bg-white/20 text-white border border-white/10"
-                    >
-                      Cancelar
-                    </Button>
-                    <Button
-                      onClick={handleSave}
-                      disabled={!currentTask.title.trim() || isSaving}
-                      className="bg-[#FCEE8E] hover:bg-[#FCEE8E]/90 text-black font-medium border-none"
-                    >
-                      {isSaving ? "Guardando..." : "Guardar"}
-                    </Button>
-                  </div>
-                </>
-              );
-            })()}
-          </div>
-        )}
-
         {/* Tasks List or Empty State */}
         {isLoading ? (
           <div className="glass-panel p-8 text-center">
@@ -937,7 +1015,7 @@ export function TaskList({ userId, greeting, firstName }: TaskListProps) {
         ) : tasks.length === 0 && !isAddingTask ? (
           <div className="glass-panel p-8 text-center">
             <p className="text-white/70 drop-shadow-md">
-              Aún no tienes tareas. Empieza creando la primera y da el primer paso.
+              Aún no tienes tareas. Escribe la primera arriba y pulsa Enter.
             </p>
           </div>
         ) : processedTasks.length === 0 ? (
@@ -1289,5 +1367,13 @@ export function TaskList({ userId, greeting, firstName }: TaskListProps) {
         onCancel={() => setTaskToDelete(null)}
       />
     </div>
+  )
+}
+
+function TitleError({ id }: { id: string }) {
+  return (
+    <p id={id} role="alert" className="text-sm text-red-400">
+      Escribe primero el nombre de la tarea.
+    </p>
   )
 }

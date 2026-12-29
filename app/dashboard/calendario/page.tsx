@@ -6,29 +6,31 @@ import CalendarClient from "@/components/calendar/calendar-client"
 async function CalendarContent() {
   const supabase = await createClient()
 
-  const {
-    data: { user },
-    error,
-  } = await supabase.auth.getUser()
+  // getClaims comprueba la firma de la sesión sin preguntar a Supabase en cada visita
+  const { data: auth } = await supabase.auth.getClaims()
+  const userId = auth?.claims.sub
 
-  if (error || !user) {
+  if (!userId) {
     redirect("/auth/login")
   }
 
-  const { data: profile } = await supabase.from("profiles").select("onboarding_completed").eq("id", user.id).single()
+  // Las tres consultas salen a la vez: se espera solo lo que tarde la más lenta
+  const [{ data: profile }, { data: tasks }, { data: reminders }] = await Promise.all([
+    supabase.from("profiles").select("onboarding_completed").eq("id", userId).single(),
+    supabase
+      .from("tasks")
+      .select("id, title, due_date, priority, status, description")
+      .eq("user_id", userId)
+      .neq("status", "done")
+      .not("due_date", "is", null),
+    supabase.from("reminders").select("*").eq("user_id", userId),
+  ])
 
   if (!profile || !profile.onboarding_completed) {
     redirect("/onboarding")
   }
 
-  const { data: tasks } = await supabase
-    .from("tasks")
-    .select("id, title, due_date, priority, status, description")
-    .eq("user_id", user.id)
-    .neq("status", "done")
-    .not("due_date", "is", null)
-
-  return <CalendarClient tasks={tasks ?? []} />
+  return <CalendarClient userId={userId} tasks={tasks ?? []} initialReminders={reminders ?? []} />
 }
 
 function CalendarSkeleton() {
