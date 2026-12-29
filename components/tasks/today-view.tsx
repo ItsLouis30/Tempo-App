@@ -123,12 +123,12 @@ function TodayTask({ task, now, isOverdue, onToggle, onEdit, onDelete }: TodayTa
     <motion.li
       initial={{ opacity: 0, height: 0 }}
       animate={{ opacity: 1, height: "auto" }}
-      exit={{ opacity: 0, height: 0, transition: { duration: 0.25, delay: wasToggled ? 0.2 : 0 } }}
+      exit={{ opacity: 0, height: 0, transition: { duration: 0.25, delay: wasToggled ? 0.5 : 0 } }}
       transition={{ duration: 0.2 }}
       className="overflow-hidden"
     >
       <div className="pb-2">
-        <div className="glass-card flex items-start gap-3 p-4">
+        <div className={`glass-card flex items-start gap-3 p-4 ${isDone ? "task-completed" : ""}`}>
           <Checkbox
             checked={isDone}
             disabled={!isPresent}
@@ -141,8 +141,10 @@ function TodayTask({ task, now, isOverdue, onToggle, onEdit, onDelete }: TodayTa
           />
 
           <div className="min-w-0 flex-1">
-            <p className={`break-words font-medium leading-snug ${isDone ? "text-white/50 line-through" : "text-white/90"}`}>
-              {task.title}
+            <p className="break-words font-medium leading-snug">
+              <span data-done={isDone} className={`task-strike ${isDone ? "text-white/60" : "text-white/90"}`}>
+                {task.title}
+              </span>
             </p>
             {task.description && <p className="mt-0.5 line-clamp-1 text-xs text-white/60">{task.description}</p>}
 

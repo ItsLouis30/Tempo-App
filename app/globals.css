@@ -47,6 +47,37 @@
   background-color: rgba(var(--theme-glass-tint), 0.06);
 }
 
+/* Tarea recién terminada: un brillo que se apaga solo */
+@keyframes task-completed {
+  from {
+    border-color: rgba(252, 238, 142, 0.9);
+    box-shadow: 0 0 0 1px rgba(252, 238, 142, 0.6), 0 0 32px rgba(252, 238, 142, 0.35);
+  }
+}
+
+.task-completed {
+  animation: task-completed 1.4s ease-out;
+}
+
+/* Tachado que se dibuja de izquierda a derecha, también en varias líneas */
+.task-strike {
+  background: linear-gradient(currentColor, currentColor) no-repeat 0 55% / 0 1.5px;
+  transition: background-size 0.3s ease-out, color 0.3s;
+}
+
+.task-strike[data-done="true"] {
+  background-size: 100% 1.5px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .task-completed {
+    animation: none;
+  }
+  .task-strike {
+    transition: none;
+  }
+}
+
 @layer base {
   :root {
     --background: 30 50% 96%;

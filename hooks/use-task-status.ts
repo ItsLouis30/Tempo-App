@@ -1,7 +1,8 @@
-import { useRef } from "react"
+import { useEffect, useRef, useState } from "react"
 import { mutate } from "swr"
 import { useRadixToast } from "@/components/ui/toast-provider"
 import { createClient } from "@/lib/supabase/client"
+import { groupByDueDate } from "@/lib/today-tasks"
 import type { Task } from "@/types"
 
 type TaskStatus = Pick<Task, "status" | "progress">
@@ -9,12 +10,43 @@ type TaskStatus = Pick<Task, "status" | "progress">
 const DONE: TaskStatus = { status: "done", progress: 100 }
 const PENDING: TaskStatus = { status: "pending", progress: 0 }
 
+const DONE_MESSAGES = ["¡Hecho!", "Bien hecho.", "Listo, terminada.", "Buen trabajo.", "Una menos."]
+// Lo que dura el brillo de la tarjeta (.task-completed)
+const HIGHLIGHT_MS = 1400
+
+/** ¿Era lo último que quedaba para hoy, contando lo atrasado? */
+function isLastForToday(tasks: Task[], task: Task): boolean {
+  const { overdue, today } = groupByDueDate(tasks, new Date())
+  const due = [...overdue, ...today]
+  return due.length === 1 && due[0].id === task.id
+}
+
 /** Marca y desmarca tareas al instante: la pantalla cambia ya y se guarda por detrás. */
-export function useTaskStatus(userId: string) {
+export function useTaskStatus(userId: string, tasks: Task[]) {
   const { showToast } = useRadixToast()
   // Último guardado en curso de cada tarea
   const pendingSaves = useRef(new Map<string, Promise<void>>())
   const key = `tasks-${userId}`
+
+  const [justCompletedId, setJustCompletedId] = useState<string | null>(null)
+  useEffect(() => {
+    if (!justCompletedId) return
+    const timer = setTimeout(() => setJustCompletedId(null), HIGHLIGHT_MS)
+    return () => clearTimeout(timer)
+  }, [justCompletedId])
+
+  /** Resalta una tarea que se acaba de terminar. */
+  const celebrate = (task: Task, undo?: () => void) => {
+    setJustCompletedId(task.id)
+    const action = undo && { label: "Deshacer", onClick: undo }
+
+    if (isLastForToday(tasks, task)) {
+      showToast("Terminaste lo de hoy", "Ya no queda nada para hoy.", { action, celebrate: true })
+    } else {
+      const message = DONE_MESSAGES[Math.floor(Math.random() * DONE_MESSAGES.length)]
+      showToast(message, task.title, { action, celebrate: true })
+    }
+  }
 
   const show = (taskId: string, change: TaskStatus) =>
     mutate<Task[]>(
@@ -55,11 +87,8 @@ export function useTaskStatus(userId: string) {
     }
 
     setStatus(task.id, DONE, previous)
-    showToast("Tarea completada ✔", task.title, {
-      label: "Deshacer",
-      onClick: () => setStatus(task.id, previous, DONE),
-    })
+    celebrate(task, () => setStatus(task.id, previous, DONE))
   }
 
-  return { toggleComplete }
+  return { toggleComplete, celebrate, justCompletedId }
 }

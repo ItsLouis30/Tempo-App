@@ -28,8 +28,6 @@ import { Tag, Task } from "@/types"
 
 interface TaskListProps {
   userId: string
-  greeting: string
-  firstName: string
 }
 
 const supabase = createBrowserClient(
@@ -86,7 +84,7 @@ const VIEW_OPTIONS: { id: TaskView; label: string; icon: typeof Sun }[] = [
 
 const EMPTY_TASK = { title: "", description: "", start_date: "", due_date: "", priority: 2 }
 
-export function TaskList({ userId, greeting, firstName }: TaskListProps) {
+export function TaskList({ userId }: TaskListProps) {
   const router = useRouter();
   const [isAddingTask, setIsAddingTask] = useState(false)
   const [activeTab, setActiveTab] = useState<TabType>("descripcion")
@@ -143,12 +141,13 @@ export function TaskList({ userId, greeting, firstName }: TaskListProps) {
   const [isDeleting, setIsDeleting] = useState(false)
 
   const { showToast } = useRadixToast()
-  const { toggleComplete } = useTaskStatus(userId)
 
   const { data: tasks = [], isLoading } = useSWR(
     `tasks-${userId}`,
     () => fetchTasks(userId)
   )
+
+  const { toggleComplete, celebrate, justCompletedId } = useTaskStatus(userId, tasks)
 
   const { data: userTags = [] } = useSWR(
     `tags-${userId}`,
@@ -507,6 +506,8 @@ export function TaskList({ userId, greeting, firstName }: TaskListProps) {
     }
     if (changes.size === 0) return
 
+    if (statusChange?.status === "done") celebrate(task)
+
     const nextTasks = tasks
       .map((t) => ({ ...t, ...changes.get(t.id) }))
       .sort((a, b) => a.position - b.position)
@@ -591,12 +592,6 @@ export function TaskList({ userId, greeting, firstName }: TaskListProps) {
 
   return (
     <div className="space-y-8">
-      {/* Greeting */}
-      <div>
-        <h1 className="text-3xl md:text-5xl font-bold mb-2 text-white drop-shadow-md">{greeting}, {firstName}</h1>
-        <p className="text-white/70 md:text-xl font-medium">Hoy es un buen día para avanzar.</p>
-      </div>
-
       {/* Unified Task Form (Add/Edit) */}
       {isAddingTask || editingTaskId !== null ? (
         <div className="glass-panel p-5 shadow-xl">
@@ -1043,7 +1038,7 @@ export function TaskList({ userId, greeting, firstName }: TaskListProps) {
               {(groups) => "list" in groups ? (
                 <TaskDropZone id="list" taskIds={groups.list} className="flex flex-col gap-2">
             {toTasks(groups.list).map(task => (
-              <SortableTask key={task.id} id={task.id} className="glass-card flex items-center justify-between p-4 group shadow-sm hover:shadow-md">
+              <SortableTask key={task.id} id={task.id} className={`glass-card flex items-center justify-between p-4 group shadow-sm hover:shadow-md ${task.id === justCompletedId ? "task-completed" : ""}`}>
                 <div className="flex items-center gap-4 flex-1">
                   <TaskDragHandle title={task.title} />
                   <Checkbox
@@ -1120,7 +1115,7 @@ export function TaskList({ userId, greeting, firstName }: TaskListProps) {
                 
                 <TaskDropZone id={col.id} taskIds={groups[col.id]} emptyLabel={col.empty} className="space-y-4">
                   {col.items.map((task) => (
-                    <SortableTask key={task.id} id={task.id} className="glass-card flex flex-col p-5 group shadow-lg">
+                    <SortableTask key={task.id} id={task.id} className={`glass-card flex flex-col p-5 group shadow-lg ${task.id === justCompletedId ? "task-completed" : ""}`}>
                       {/* Task Header */}
                       <div className="flex items-start gap-3 mb-3">
                         <Checkbox

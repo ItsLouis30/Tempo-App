@@ -42,7 +42,8 @@ export const getWeekday = (day: string) => new Date(`${day}T00:00:00Z`).getUTCDa
 const daysBetween = (from: string, to: string) =>
   Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000)
 
-function formatTime(time: string): string {
+/** "17:00" → "5:00 p. m." */
+export function formatTime(time: string): string {
   const [hours, minutes] = time.split(":")
   const hour = Number(hours)
   return `${hour % 12 || 12}:${minutes} ${hour < 12 ? "a. m." : "p. m."}`
