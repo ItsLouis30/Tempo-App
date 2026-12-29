@@ -61,13 +61,23 @@ export function PomodoroCompletionModal({
           pomodoro_cycles: extraCycles,
           completed_cycles: 0,
           total_focus_time: 0,
-          progress: 0,
         })
         .eq("id", taskId)
 
       if (error) {
         console.error("Error updating task:", error)
         return
+      }
+
+      // Una tarea terminada se queda en 100 %
+      const { error: progressError } = await supabase
+        .from("tasks")
+        .update({ progress: 0 })
+        .eq("id", taskId)
+        .neq("status", "done")
+
+      if (progressError) {
+        console.error("Error resetting progress:", progressError)
       }
 
       onAddMoreCycles(extraCycles)

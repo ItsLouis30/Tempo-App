@@ -1,8 +1,9 @@
+import { Suspense } from "react"
 import { redirect } from "next/navigation"
 import { createClient } from "@/lib/supabase/server"
 import CalendarClient from "@/components/calendar/calendar-client"
 
-export default async function CalendarioPage() {
+async function CalendarContent() {
   const supabase = await createClient()
 
   const {
@@ -27,6 +28,19 @@ export default async function CalendarioPage() {
     .neq("status", "done")
     .not("due_date", "is", null)
 
+  return <CalendarClient tasks={tasks ?? []} />
+}
+
+function CalendarSkeleton() {
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-[1fr_420px] gap-6 w-full max-w-[1600px] mx-auto p-4">
+      <div className="glass-panel min-h-[600px] animate-pulse" />
+      <div className="glass-panel hidden lg:block animate-pulse" />
+    </div>
+  )
+}
+
+export default function CalendarioPage() {
   return (
     <div className="w-full">
       <div className="max-w-[1600px] mx-auto px-4 md:px-6 space-y-6">
@@ -37,7 +51,9 @@ export default async function CalendarioPage() {
           </p>
         </div>
 
-        <CalendarClient tasks={tasks ?? []} />
+        <Suspense fallback={<CalendarSkeleton />}>
+          <CalendarContent />
+        </Suspense>
       </div>
     </div>
   )

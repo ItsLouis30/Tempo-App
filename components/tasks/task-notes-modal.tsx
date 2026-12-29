@@ -4,7 +4,7 @@ import { useState, useEffect } from "react"
 import { createPortal } from "react-dom"
 import { Plus, X, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { createClient } from "@/lib/client"
+import { createClient } from "@/lib/supabase/client"
 import useSWR, { mutate } from "swr"
 
 interface TaskNote {

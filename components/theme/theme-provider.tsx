@@ -10,7 +10,7 @@ type ThemeContextType = {
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined)
 
-import { createBrowserClient } from "@supabase/ssr"
+import { createClient } from "@/lib/supabase/client"
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<Theme>(defaultTheme)
@@ -29,10 +29,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
     const syncThemeWithDB = async () => {
       try {
-        const supabase = createBrowserClient(
-          process.env.NEXT_PUBLIC_SUPABASE_URL!,
-          process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-        )
+        const supabase = createClient()
         const { data: { user } } = await supabase.auth.getUser()
         if (user) {
           const { data } = await supabase.from("profiles").select("theme").eq("id", user.id).single()
@@ -72,10 +69,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
       // Guardar en Supabase
       try {
-        const supabase = createBrowserClient(
-          process.env.NEXT_PUBLIC_SUPABASE_URL!,
-          process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-        )
+        const supabase = createClient()
         const { data: { user } } = await supabase.auth.getUser()
         if (user) {
           await supabase.from("profiles").update({ theme: themeId }).eq("id", user.id)

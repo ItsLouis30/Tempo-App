@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from "react"
 import { Play, Pause, SquarePen, Coffee, Timer, Clock, PlusCircle, Volume2, VolumeX, SkipForward } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
+import { useCountdown } from "@/hooks/use-countdown"
 import Link from "next/link"
 import { PomodoroSettingsModal } from "@/components/pomodoro-module/pomodoro-settings-modal"
 import { PomodoroCompletionModal } from "@/components/pomodoro-module/completion-modal-pomodoro"
@@ -40,13 +41,12 @@ type SessionType = "pomodoro" | "short_break" | "long_break"
 
 export function PomodoroTimerClient({ task, userId }: PomodoroTimerClientProps) {
   const supabase = createClient()
-  const startTimeRef = useRef<number | null>(null)
-  const sessionStartTimeRef = useRef<number | null>(null)
 
   const [sessionType, setSessionType] = useState<SessionType>("pomodoro")
-  const [timeLeft, setTimeLeft] = useState(task.pomodoro_duration * 60)
-  const [isRunning, setIsRunning] = useState(false)
-  const [currentCycle, setCurrentCycle] = useState((task.completed_cycles || 0) + 1)
+  const [currentCycle, setCurrentCycle] = useState(
+    // Si ya se completaron todos, quedarse en el último en vez de "5 / 4"
+    Math.min((task.completed_cycles || 0) + 1, Math.max(1, task.pomodoro_cycles))
+  )
   const [totalFocusTime, setTotalFocusTime] = useState(task.total_focus_time)
   const [isMuted, setIsMuted] = useState(false)
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
@@ -62,14 +62,7 @@ export function PomodoroTimerClient({ task, userId }: PomodoroTimerClientProps) 
   const [notes, setNotes] = useState<TaskNote[]>([])
   const [isLoadingNotes, setIsLoadingNotes] = useState(true)
   const [completedCycles, setCompletedCycles] = useState(task.completed_cycles || 0)
-  const completedCyclesRef = useRef(task.completed_cycles || 0)
-  const isUnmountingRef = useRef(false)
   const audioRef = useRef<HTMLAudioElement | null>(null)
-
-  // Keep ref in sync with state
-  useEffect(() => {
-    completedCyclesRef.current = completedCycles
-  }, [completedCycles])
 
   const getSessionDuration = useCallback((type: SessionType) => {
     if (type === "pomodoro") return settings.pomodoro_duration * 60
@@ -77,36 +70,27 @@ export function PomodoroTimerClient({ task, userId }: PomodoroTimerClientProps) 
     return settings.long_break_duration * 60
   }, [settings])
 
-  // Calculate progress based on completed cycles
-  const calculateProgress = useCallback((cycles: number): number => {
-    if (settings.pomodoro_cycles === 0) return 0
-    return Math.floor((cycles / settings.pomodoro_cycles) * 100)
-  }, [settings.pomodoro_cycles])
+  // Guardar los ciclos completados y el progreso. Una tarea terminada se queda en
+  // 100 %: por eso se excluye en la propia consulta.
+  const saveCycleProgress = useCallback(async (cycles: number, totalCycles: number) => {
+    const progress = totalCycles > 0
+      ? Math.min(100, Math.floor((cycles / totalCycles) * 100))
+      : 0
 
-  // Save progress and completed cycles when abandoning pomodoro
-  const saveProgressOnAbandon = useCallback(async () => {
-    const cycleCount = completedCyclesRef.current
-    const progress = calculateProgress(cycleCount)
-    
-    console.log("Saving progress on abandon - cycles:", cycleCount, "progress:", progress)
-    
     const { error } = await supabase
       .from("tasks")
-      .update({
-        completed_cycles: cycleCount,
-        progress,
-      })
+      .update({ completed_cycles: cycles, progress })
       .eq("id", task.id)
+      .neq("status", "done")
 
     if (error) {
-      console.error("Error saving progress on abandon:", error)
-    } else {
-      console.log("Progress saved successfully")
+      console.error("Error saving cycle progress:", error)
     }
-  }, [task.id, supabase, calculateProgress])
+  }, [task.id, supabase])
 
   // Save actual elapsed time when pomodoro completes
-  const saveActualFocusTime = useCallback(async (elapsedMinutes: number) => {
+  const saveActualFocusTime = async (elapsedMinutes: number) => {
+    if (elapsedMinutes <= 0) return
     const newFocusTime = (totalFocusTime ?? 0) + elapsedMinutes
     setTotalFocusTime(newFocusTime)
 
@@ -118,48 +102,40 @@ export function PomodoroTimerClient({ task, userId }: PomodoroTimerClientProps) 
     if (error) {
       console.error("Error saving focus time:", error)
     }
-  }, [totalFocusTime, task.id, supabase])
+  }
 
-  const handleSessionCompletion = useCallback(async () => {
+  // Pasar a la siguiente sesión, en pausa
+  const goToNextSession = () => {
     if (sessionType === "pomodoro") {
-      // Calculate actual elapsed time
-      if (!sessionStartTimeRef.current) return
-      const elapsedSeconds = Math.floor(
-        (Date.now() - sessionStartTimeRef.current) / 1000
-      )
-      const elapsedMinutes = Math.floor(elapsedSeconds / 60)
-
-      if (elapsedMinutes <= 0) return
-      await saveActualFocusTime(elapsedMinutes)
-
-      // Increment completed cycles
-      setCompletedCycles(prev => prev + 1)
-
-      // Check if last cycle
-      if (currentCycle === settings.pomodoro_cycles) {
-        setSessionType("long_break")
-        setTimeLeft(getSessionDuration("long_break"))
-        sessionStartTimeRef.current = Date.now()
-      } else {
-        setSessionType("short_break")
-        setTimeLeft(getSessionDuration("short_break"))
-        sessionStartTimeRef.current = Date.now()
-      }
-    } 
-    else if (sessionType === "short_break") {
-      const nextCycle = currentCycle + 1
-      setCurrentCycle(nextCycle)
+      const next = currentCycle >= settings.pomodoro_cycles ? "long_break" : "short_break"
+      setSessionType(next)
+      reset(getSessionDuration(next))
+    } else if (sessionType === "short_break") {
+      setCurrentCycle(currentCycle + 1)
       setSessionType("pomodoro")
-      setTimeLeft(getSessionDuration("pomodoro"))
-      sessionStartTimeRef.current = Date.now()
-    } 
-    else if (sessionType === "long_break") {
+      reset(getSessionDuration("pomodoro"))
+    } else {
       // All cycles completed!
+      reset(0)
       setShowCompletionModal(true)
       setCompletedAllCycles(true)
-      sessionStartTimeRef.current = null
     }
-  }, [currentCycle, sessionType, settings, saveActualFocusTime, getSessionDuration])
+  }
+
+  const handleSessionCompletion = (activeMinutes: number) => {
+    playNotificationSound()
+    goToNextSession()
+
+    if (sessionType === "pomodoro") {
+      const cycles = Math.min(completedCycles + 1, settings.pomodoro_cycles)
+      setCompletedCycles(cycles)
+      saveCycleProgress(cycles, settings.pomodoro_cycles)
+      saveActualFocusTime(activeMinutes)
+    }
+  }
+
+  const { timeLeft, isRunning, toggle, reset, setRemaining, getActiveMinutes } =
+    useCountdown(task.pomodoro_duration * 60, handleSessionCompletion)
 
   // Load notes
   useEffect(() => {
@@ -175,39 +151,6 @@ export function PomodoroTimerClient({ task, userId }: PomodoroTimerClientProps) 
     loadNotes()
   }, [task.id, supabase])
 
-  // Save progress when component unmounts or user navigates away
-  useEffect(() => {
-    return () => {
-      // Save completed cycles and progress when leaving the pomodoro page
-      saveProgressOnAbandon()
-    }
-  }, [saveProgressOnAbandon])
-
-  // Track session start time when running starts
-  useEffect(() => {
-    if (isRunning && !sessionStartTimeRef.current) {
-      sessionStartTimeRef.current = Date.now()
-    }
-  }, [isRunning])
-
-  // Timer interval
-  useEffect(() => {
-    if (!isRunning) return
-    const interval = setInterval(() => {
-      setTimeLeft((prev) => {
-        if (prev <= 1) {
-          setIsRunning(false)
-          playNotificationSound()
-          handleSessionCompletion()
-          sessionStartTimeRef.current = null
-          return 0
-        }
-        return prev - 1
-      })
-    }, 1000)
-    return () => clearInterval(interval)
-  }, [isRunning, handleSessionCompletion])
-
   useEffect(() => {
     audioRef.current = new Audio('/sounds/notificationtimer.mp3')
     audioRef.current.volume = 0.6
@@ -222,41 +165,16 @@ export function PomodoroTimerClient({ task, userId }: PomodoroTimerClientProps) 
 
 
 
-  const skipSession = async () => {
-    if (sessionType === "pomodoro" && sessionStartTimeRef.current) {
-      const elapsedSeconds = Math.floor((Date.now() - sessionStartTimeRef.current) / 1000)
-      const elapsedMinutes = Math.floor(elapsedSeconds / 60)
-      if (elapsedMinutes > 0) {
-        await saveActualFocusTime(elapsedMinutes)
-      }
-    }
-
+  const skipSession = () => {
     if (sessionType === "pomodoro") {
-      if (currentCycle === settings.pomodoro_cycles) {
-        setSessionType("long_break")
-        setTimeLeft(getSessionDuration("long_break"))
-      } else {
-        setSessionType("short_break")
-        setTimeLeft(getSessionDuration("short_break"))
-      }
-    } else if (sessionType === "short_break") {
-      const nextCycle = currentCycle + 1
-      setCurrentCycle(nextCycle)
-      setSessionType("pomodoro")
-      setTimeLeft(getSessionDuration("pomodoro"))
-    } else if (sessionType === "long_break") {
-      setShowCompletionModal(true)
-      setCompletedAllCycles(true)
+      saveActualFocusTime(getActiveMinutes())
     }
-    
-    setIsRunning(false)
-    sessionStartTimeRef.current = null
+    goToNextSession()
   }
 
   const switchSession = (type: SessionType) => {
     setSessionType(type)
-    setTimeLeft(getSessionDuration(type))
-    setIsRunning(false)
+    reset(getSessionDuration(type))
   }
 
   const handleSettingsSaved = async () => {
@@ -274,7 +192,10 @@ export function PomodoroTimerClient({ task, userId }: PomodoroTimerClientProps) 
         pomodoro_cycles: updatedTask.pomodoro_cycles,
       })
       if (sessionType === "pomodoro") {
-        setTimeLeft(updatedTask.pomodoro_duration * 60)
+        setRemaining(updatedTask.pomodoro_duration * 60)
+      }
+      if (updatedTask.pomodoro_cycles !== settings.pomodoro_cycles) {
+        saveCycleProgress(completedCycles, updatedTask.pomodoro_cycles)
       }
     }
   }
@@ -342,7 +263,7 @@ export function PomodoroTimerClient({ task, userId }: PomodoroTimerClientProps) 
           {/* Action Buttons */}
           <div className="flex gap-4 flex-wrap justify-center">
             <button 
-              onClick={() => setIsRunning(!isRunning)}
+              onClick={toggle}
               className="flex items-center gap-2 bg-white/5 hover:bg-white/10 backdrop-blur-md border border-white/10 px-10 py-3 rounded-full transition-all active:scale-95 shadow-sm text-white"
             >
               {isRunning ? <Pause size={22} fill="currentColor" /> : <Play size={22} fill="currentColor" />}
@@ -507,10 +428,9 @@ export function PomodoroTimerClient({ task, userId }: PomodoroTimerClientProps) 
             setCurrentCycle(1)
             setCompletedCycles(0)
             setSessionType("pomodoro")
-            setTimeLeft(settings.pomodoro_duration * 60)
+            reset(settings.pomodoro_duration * 60)
             setShowCompletionModal(false)
             setCompletedAllCycles(false)
-            sessionStartTimeRef.current = null
 
             setSettings(prev => ({
               ...prev,

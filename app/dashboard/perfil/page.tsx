@@ -1,8 +1,9 @@
+import { Suspense } from "react"
 import { redirect } from "next/navigation"
 import { createClient } from "@/lib/supabase/server"
 import { ProfileEditForm } from "@/components/user/profile-edit-form"
 
-export default async function ProfilePage() {
+async function ProfileContent() {
   const supabase = await createClient()
 
   const {
@@ -20,6 +21,10 @@ export default async function ProfilePage() {
     redirect("/onboarding")
   }
 
+  return <ProfileEditForm userId={user.id} profile={profile} />
+}
+
+export default function ProfilePage() {
   return (
     <div className="w-full max-w-2xl mx-auto p-6 md:p-10 mt-8 md:mt-12 bg-white/5 backdrop-blur-xl border border-white/10 rounded-3xl shadow-2xl relative overflow-hidden">
       {/* Background Glows */}
@@ -28,7 +33,9 @@ export default async function ProfilePage() {
       
       <div className="relative z-10">
         <h1 className="text-2xl md:text-3xl font-bold mb-8 text-white tracking-tight drop-shadow-md">Configuración de perfil</h1>
-        <ProfileEditForm userId={user.id} profile={profile} />
+        <Suspense fallback={<div className="h-64 rounded-xl bg-white/5 animate-pulse" />}>
+          <ProfileContent />
+        </Suspense>
       </div>
     </div>
   )

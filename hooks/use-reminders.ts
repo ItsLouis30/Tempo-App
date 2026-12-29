@@ -3,6 +3,9 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { useNotificationSound } from './use-notification-sound'
+import { useRadixToast } from '@/components/ui/toast-provider'
+import { startBackgroundInterval } from '@/lib/background-interval'
+import { REMINDERS_CHANGED_EVENT, takeDueReminders } from '@/lib/due-reminders'
 
 export interface Reminder {
   id: string
@@ -18,10 +21,9 @@ export interface Reminder {
 export function useReminders(userId: string | undefined) {
   const [reminders, setReminders] = useState<Reminder[]>([])
   const [loading, setLoading] = useState(true)
-  const [triggeredReminders, setTriggeredReminders] = useState<Set<string>>(new Set())
   const { playSound } = useNotificationSound()
+  const { showToast } = useRadixToast()
   const supabase = createClient()
-  const checkIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   const fetchReminders = useCallback(async () => {
     if (!userId) {
@@ -61,40 +63,48 @@ export function useReminders(userId: string | undefined) {
     }
   }, [userId, supabase])
 
-  const triggerNotification = useCallback((reminder: Reminder) => {
+  const notify = (due: Reminder[]) => {
     playSound()
 
-    const isTaskReminder = !!reminder.task_id
-    const title = isTaskReminder ? 'Recordatorio de Tarea' : 'Recordatorio'
-    const body = reminder.message || (isTaskReminder ? `${reminder.task_title} - ¡Es hora de empezar!` : 'Tienes un recordatorio')
+    let title = 'Recordatorio'
+    let body = 'Tienes un recordatorio'
+
+    if (due.length > 1) {
+      // Varios pendientes (p. ej. al abrir la app): un solo aviso
+      title = `Tienes ${due.length} recordatorios vencidos`
+      body = 'Revísalos en la campana de recordatorios'
+    } else if (due[0].task_id) {
+      title = 'Recordatorio de Tarea'
+      body = due[0].message || `${due[0].task_title} - ¡Es hora de empezar!`
+    } else if (due[0].message) {
+      body = due[0].message
+    }
+
+    // El aviso dentro de la app se ve aunque no haya permiso de notificaciones
+    showToast(title, body)
 
     if ('Notification' in window && Notification.permission === 'granted') {
-      new Notification(title, {
-        body,
-        icon: '/logo.png',
-        tag: reminder.id,
-      })
+      try {
+        new Notification(title, {
+          body,
+          icon: '/logo.png',
+          tag: due.length > 1 ? 'tempo-reminders' : due[0].id,
+        })
+      } catch {
+        // Chrome en Android no permite crear notificaciones así
+      }
     }
-  }, [playSound])
+  }
 
-  const checkReminders = useCallback(() => {
-    const now = Date.now()
+  const checkReminders = () => {
+    const due = takeDueReminders(reminders)
+    if (due.length > 0) notify(due)
+  }
 
-    reminders.forEach((reminder) => {
-        const remindTime = new Date(reminder.remind_at).getTime()
-        const timeDiff = remindTime - now
-
-        if (
-        timeDiff <= 0 &&
-        timeDiff > -5000 &&
-        !triggeredReminders.has(reminder.id)
-        ) {
-        triggerNotification(reminder)
-        setTriggeredReminders((prev) => new Set(prev).add(reminder.id))
-        }
-    })
-    }, [reminders, triggeredReminders, triggerNotification])
-
+  const checkRemindersRef = useRef(checkReminders)
+  useEffect(() => {
+    checkRemindersRef.current = checkReminders
+  })
 
   const markAsSent = useCallback(async (reminderId: string) => {
     try {
@@ -121,16 +131,24 @@ export function useReminders(userId: string | undefined) {
     fetchReminders()
   }, [fetchReminders])
 
+  // Sin límite de antigüedad: lo que venció con la app cerrada se avisa al abrirla
   useEffect(() => {
-    checkReminders()
-    checkIntervalRef.current = setInterval(checkReminders, 1000)
+    return startBackgroundInterval(() => checkRemindersRef.current(), 1000)
+  }, [])
 
-    return () => {
-      if (checkIntervalRef.current) {
-        clearInterval(checkIntervalRef.current)
-      }
+  // Recargar al volver a la pestaña o al cambiar un recordatorio en el calendario,
+  // por si la conexión en tiempo real no está activa o se cortó
+  useEffect(() => {
+    const handleVisible = () => {
+      if (document.visibilityState === 'visible') fetchReminders()
     }
-  }, [checkReminders])
+    document.addEventListener('visibilitychange', handleVisible)
+    window.addEventListener(REMINDERS_CHANGED_EVENT, fetchReminders)
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisible)
+      window.removeEventListener(REMINDERS_CHANGED_EVENT, fetchReminders)
+    }
+  }, [fetchReminders])
 
   useEffect(() => {
     if (!userId) return

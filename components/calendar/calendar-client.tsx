@@ -9,6 +9,7 @@ import { useState, useEffect } from "react"
 import { X } from "lucide-react"
 import { Plus, Bell, Calendar, Trash} from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
+import { REMINDERS_CHANGED_EVENT } from "@/lib/due-reminders"
 import { createPortal } from "react-dom"
 
 interface Task {
@@ -52,7 +53,7 @@ export default function CalendarClient({ tasks }: { tasks: Task[] }) {
     return () => window.removeEventListener("resize", checkMobile);
   }, []);
 
-  const isMobileOpen = selectedTask || selectedReminder || showReminderForm;
+  const isMobileOpen = Boolean(selectedTask || selectedReminder || showReminderForm);
 
   const closeMobilePanel = () => {
     setSelectedTask(null);
@@ -138,6 +139,7 @@ export default function CalendarClient({ tasks }: { tasks: Task[] }) {
     setLoadingReminder(false)
 
     if (!error) {
+      window.dispatchEvent(new Event(REMINDERS_CHANGED_EVENT))
       setShowReminderForm(false)
       setRemindAt("")
       setMessage("")
@@ -244,7 +246,12 @@ export default function CalendarClient({ tasks }: { tasks: Task[] }) {
             }}/>
         </div>   
 
-      <Wrapper>
+      <SidePanel
+        isMobile={isMobile}
+        mounted={mounted}
+        isMobileOpen={isMobileOpen}
+        onClose={closeMobilePanel}
+      >
         <div className="p-6 border-b border-white/10 shrink-0">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-sm font-medium text-white/90 drop-shadow-sm">
@@ -404,6 +411,7 @@ export default function CalendarClient({ tasks }: { tasks: Task[] }) {
                 <button
                   onClick={async () => {
                     await supabase.from("reminders").delete().eq("id", selectedReminder.id)
+                    window.dispatchEvent(new Event(REMINDERS_CHANGED_EVENT))
                     setReminders((prev) => prev.filter((r) => r.id !== selectedReminder.id))
                     setSelectedReminder(null)
                   }}
@@ -415,7 +423,7 @@ export default function CalendarClient({ tasks }: { tasks: Task[] }) {
               </div>
             )}
           </div>
-      </Wrapper>
+      </SidePanel>
       
       {/* Mobile FAB */}
       <button 
@@ -429,38 +437,48 @@ export default function CalendarClient({ tasks }: { tasks: Task[] }) {
       </button>
     </div>
   )
+}
 
-  function Wrapper({ children }: { children: React.ReactNode }) {
-    if (isMobile) {
-      if (!mounted) return null;
-      return createPortal(
-        <>
-          {/* Mobile Overlay */}
-          <div 
-            className={`fixed inset-0 bg-black/40 backdrop-blur-sm z-[90] transition-opacity duration-300 ${
-              isMobileOpen ? "opacity-100" : "opacity-0 pointer-events-none"
-            }`} 
-            onClick={closeMobilePanel} 
-          />
-          {/* Bottom Sheet */}
-          <div className={`
-            flex flex-col overflow-hidden shadow-2xl
-            bg-white/5 backdrop-blur-3xl fixed bottom-0 left-0 right-0 z-[100] max-h-[85vh] rounded-t-3xl border-t border-white/10 transition-transform duration-300
-            ${isMobileOpen ? "translate-y-0" : "translate-y-full"}
-          `}>
-            {/* Mobile Handle Indicator */}
-            <div className="w-12 h-1.5 bg-white/20 rounded-full mx-auto mt-4 mb-2 shrink-0" />
-            {children}
-          </div>
-        </>,
-        document.body
-      );
-    }
+interface SidePanelProps {
+  isMobile: boolean
+  mounted: boolean
+  isMobileOpen: boolean
+  onClose: () => void
+  children: React.ReactNode
+}
 
-    return (
-      <div className="glass-panel relative h-full rounded-2xl flex flex-col overflow-hidden shadow-xl">
-        {children}
-      </div>
+// Fuera de CalendarClient a propósito: si se define dentro, React lo vuelve a crear
+// en cada render y los campos del formulario pierden el foco al escribir.
+function SidePanel({ isMobile, mounted, isMobileOpen, onClose, children }: SidePanelProps) {
+  if (isMobile) {
+    if (!mounted) return null;
+    return createPortal(
+      <>
+        {/* Mobile Overlay */}
+        <div 
+          className={`fixed inset-0 bg-black/40 backdrop-blur-sm z-[90] transition-opacity duration-300 ${
+            isMobileOpen ? "opacity-100" : "opacity-0 pointer-events-none"
+          }`} 
+          onClick={onClose} 
+        />
+        {/* Bottom Sheet */}
+        <div className={`
+          flex flex-col overflow-hidden shadow-2xl
+          bg-white/5 backdrop-blur-3xl fixed bottom-0 left-0 right-0 z-[100] max-h-[85vh] rounded-t-3xl border-t border-white/10 transition-transform duration-300
+          ${isMobileOpen ? "translate-y-0" : "translate-y-full"}
+        `}>
+          {/* Mobile Handle Indicator */}
+          <div className="w-12 h-1.5 bg-white/20 rounded-full mx-auto mt-4 mb-2 shrink-0" />
+          {children}
+        </div>
+      </>,
+      document.body
     );
   }
+
+  return (
+    <div className="glass-panel relative h-full rounded-2xl flex flex-col overflow-hidden shadow-xl">
+      {children}
+    </div>
+  );
 }
