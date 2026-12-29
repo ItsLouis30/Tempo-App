@@ -40,7 +40,9 @@ export function MusicSidebar({ isOpen, onClose }: { isOpen: boolean; onClose: ()
   useEffect(() => {
   ambientSounds.forEach(sound => {
     if (!audioRefs.current[sound.id]) {
-      const audio = new Audio(`/sounds/${sound.id}.wav`)
+      const audio = new Audio()
+      audio.preload = 'none' // se descarga al subir el volumen, no al abrir la página
+      audio.src = `/sounds/${sound.id}.mp3`
       audio.loop = true
       audio.volume = 0
       audioRefs.current[sound.id] = audio

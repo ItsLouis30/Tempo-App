@@ -33,7 +33,6 @@
     "postcss-load-config": "^6.0.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "shadcn": "^3.8.3",
     "swr": "^2.4.0",
     "tailwind-merge": "^3.3.0"
   },
