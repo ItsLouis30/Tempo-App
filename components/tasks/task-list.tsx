@@ -6,6 +6,9 @@ import { TaskNotesModal } from "@/components/tasks/task-notes-modal"
 import { ProductivityWidget } from "@/components/tasks/productivity-widget"
 import { QuickNotesWidget } from "@/components/tasks/quick-notes-widget"
 import { DailyQuote } from "@/components/tasks/daily-quote"
+import { SortableTask, TaskDnd, TaskDragHandle, TaskDropZone } from "@/components/tasks/task-dnd"
+import { ConfirmDialog } from "@/components/ui/confirm-dialog"
+import { planTaskMove } from "@/lib/task-order"
 
 import { useState, useEffect } from "react"
 import { Plus, Calendar, ChevronDown, ChevronUp, X, Pencil, Pause, Timer, FileText, Clock, Search, Filter, LayoutGrid, List } from "lucide-react"
@@ -38,39 +41,20 @@ const TAG_COLORS = [
 ]
 
 async function fetchTasks(userId: string): Promise<Task[]> {
-  const { data: tasks, error } = await supabase
+  // Las etiquetas vienen en la misma consulta, a través de task_tags
+  const { data, error } = await supabase
     .from("tasks")
-    .select("*")
+    .select("*, tags(*)")
     .eq("user_id", userId)
     .order("position", { ascending: true })
+    .order("created_at", { ascending: true })
 
   if (error) {
     console.error("Error fetching tasks:", error)
-    return []
+    throw error // SWR conserva las tareas que ya había y reintenta
   }
 
-  // Fetch tags for each task
-  const tasksWithTags = await Promise.all(
-    (tasks || []).map(async (task) => {
-      const { data: taskTags } = await supabase
-        .from("task_tags")
-        .select("tag_id")
-        .eq("task_id", task.id)
-
-      if (taskTags && taskTags.length > 0) {
-        const tagIds = taskTags.map((tt) => tt.tag_id)
-        const { data: tags } = await supabase
-          .from("tags")
-          .select("*")
-          .in("id", tagIds)
-
-        return { ...task, tags: tags || [] }
-      }
-      return { ...task, tags: [] }
-    })
-  )
-
-  return tasksWithTags
+  return data
 }
 
 async function fetchUserTags(userId: string): Promise<Tag[]> {
@@ -141,6 +125,10 @@ export function TaskList({ userId, greeting, firstName }: TaskListProps) {
   const [editSelectedTags, setEditSelectedTags] = useState<Tag[]>([])
   const [editActiveTab, setEditActiveTab] = useState<TabType>("descripcion")
   const [showEditTagModal, setShowEditTagModal] = useState(false)
+
+  // Delete confirmation
+  const [taskToDelete, setTaskToDelete] = useState<Task | null>(null)
+  const [isDeleting, setIsDeleting] = useState(false)
 
   const { showToast } = useRadixToast()
 
@@ -437,11 +425,16 @@ export function TaskList({ userId, greeting, firstName }: TaskListProps) {
     }
   }
 
-  const handleDeleteTask = async (taskId: string) => {
+  const handleDeleteTask = async () => {
+    if (!taskToDelete) return
+
+    setIsDeleting(true)
     const { error } = await supabase
       .from("tasks")
       .delete()
-      .eq("id", taskId)
+      .eq("id", taskToDelete.id)
+    setIsDeleting(false)
+    setTaskToDelete(null)
 
     if (error) {
       console.error("Error deleting task:", error)
@@ -449,8 +442,57 @@ export function TaskList({ userId, greeting, firstName }: TaskListProps) {
       return
     }
 
+    if (editingTaskId === taskToDelete.id) handleCancelEdit()
     showToast("Tarea eliminada.", "La tarea fue eliminada correctamente.")
     mutate(`tasks-${userId}`)
+  }
+
+  // Soltar una tarea: guarda su posición y, si cambió de columna, su estado
+  const handleMoveTask = async (taskId: string, groupId: string, orderedIds: string[]) => {
+    const task = tasks.find((t) => t.id === taskId)
+    if (!task) return
+
+    const isDone = task.status === "done"
+    const statusChange =
+      groupId === "done" && !isDone
+        ? { status: "done", progress: 100 }
+        : groupId === "pending" && isDone
+          ? { status: "pending", progress: 0 }
+          : null
+
+    const changes = new Map<string, Partial<Task>>()
+    planTaskMove(tasks, taskId, orderedIds).forEach(({ id, position }) => {
+      changes.set(id, { position })
+    })
+    if (statusChange) {
+      changes.set(taskId, { ...changes.get(taskId), ...statusChange })
+    }
+    if (changes.size === 0) return
+
+    const nextTasks = tasks
+      .map((t) => ({ ...t, ...changes.get(t.id) }))
+      .sort((a, b) => a.position - b.position)
+
+    try {
+      await mutate(
+        `tasks-${userId}`,
+        async () => {
+          const results = await Promise.all(
+            [...changes].map(([id, change]) =>
+              supabase.from("tasks").update(change).eq("id", id)
+            )
+          )
+          const failed = results.find((result) => result.error)
+          if (failed) throw failed.error
+          return nextTasks
+        },
+        { optimisticData: nextTasks, rollbackOnError: true }
+      )
+    } catch (error) {
+      console.error("Error moving task:", error)
+      showToast("Error ✖", "No se pudo mover la tarea.")
+      mutate(`tasks-${userId}`)
+    }
   }
 
   const toggleExpand = (taskId: string) => {
@@ -530,6 +572,17 @@ export function TaskList({ userId, greeting, firstName }: TaskListProps) {
         return "text-yellow-400"
     }
   }
+
+  const tasksById = new Map(tasks.map((t) => [t.id, t]))
+  const toTasks = (ids: string[]) =>
+    ids.map((id) => tasksById.get(id)).filter((t): t is Task => t !== undefined)
+  const taskGroups: Record<string, string[]> =
+    viewMode === "list"
+      ? { list: processedTasks.map((t) => t.id) }
+      : {
+          pending: processedTasks.filter((t) => t.status !== "done").map((t) => t.id),
+          done: processedTasks.filter((t) => t.status === "done").map((t) => t.id),
+        }
 
   return (
     <div className="space-y-8">
@@ -896,11 +949,18 @@ export function TaskList({ userId, greeting, firstName }: TaskListProps) {
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-6">
             <div className="lg:col-span-2">
-              {viewMode === "list" ? (
-                <div className="flex flex-col gap-2">
-            {processedTasks.map(task => (
-              <div key={task.id} className="glass-card flex items-center justify-between p-4 group shadow-sm hover:shadow-md transition-all">
+              <TaskDnd
+                key={viewMode}
+                groups={taskGroups}
+                getTitle={(id) => tasksById.get(id)?.title ?? ""}
+                onMove={handleMoveTask}
+              >
+              {(groups) => "list" in groups ? (
+                <TaskDropZone id="list" taskIds={groups.list} className="flex flex-col gap-2">
+            {toTasks(groups.list).map(task => (
+              <SortableTask key={task.id} id={task.id} className="glass-card flex items-center justify-between p-4 group shadow-sm hover:shadow-md">
                 <div className="flex items-center gap-4 flex-1">
+                  <TaskDragHandle title={task.title} />
                   <Checkbox
                     checked={task.status === "done"}
                     onCheckedChange={() => handleToggleComplete(task.id, task.status)}
@@ -951,18 +1011,18 @@ export function TaskList({ userId, greeting, firstName }: TaskListProps) {
                    <button onClick={() => handleStartEdit(task)} className="p-2 text-white/50 hover:text-white hover:bg-white/10 rounded-full transition-colors">
                      <Pencil className="w-4 h-4" />
                    </button>
-                   <button onClick={() => handleDeleteTask(task.id)} className="p-2 text-white/50 hover:text-red-400 hover:bg-white/10 rounded-full transition-colors">
+                   <button onClick={() => setTaskToDelete(task)} className="p-2 text-white/50 hover:text-red-400 hover:bg-white/10 rounded-full transition-colors">
                      <X className="w-4 h-4" />
                    </button>
                 </div>
-              </div>
+              </SortableTask>
             ))}
-                </div>
+                </TaskDropZone>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
             {[
-              { id: "pending", title: "Pendientes", dot: "bg-blue-400", items: processedTasks.filter(t => t.status !== "done") },
-              { id: "done", title: "Completadas", dot: "bg-green-400", items: processedTasks.filter(t => t.status === "done") }
+              { id: "pending", title: "Pendientes", dot: "bg-blue-400", empty: "Arrastra aquí una tarea para volver a dejarla pendiente", items: toTasks(groups.pending) },
+              { id: "done", title: "Completadas", dot: "bg-green-400", empty: "Arrastra aquí una tarea para completarla", items: toTasks(groups.done) }
             ].map(col => (
               <div key={col.id} className="space-y-4">
                 <div className="flex items-center justify-between mb-4">
@@ -973,9 +1033,9 @@ export function TaskList({ userId, greeting, firstName }: TaskListProps) {
                   <span className="text-xs text-white/70 bg-white/5 border border-white/10 px-2.5 py-1 rounded-full">{col.items.length}</span>
                 </div>
                 
-                <div className="space-y-4">
+                <TaskDropZone id={col.id} taskIds={groups[col.id]} emptyLabel={col.empty} className="space-y-4">
                   {col.items.map((task) => (
-                    <div key={task.id} className="glass-card flex flex-col p-5 group shadow-lg">
+                    <SortableTask key={task.id} id={task.id} className="glass-card flex flex-col p-5 group shadow-lg">
                       {/* Task Header */}
                       <div className="flex items-start gap-3 mb-3">
                         <Checkbox
@@ -993,6 +1053,7 @@ export function TaskList({ userId, greeting, firstName }: TaskListProps) {
                             </p>
                           )}
                         </div>
+                        <TaskDragHandle title={task.title} />
                       </div>
 
                       {/* Task Meta (Date, Tags) */}
@@ -1068,23 +1129,21 @@ export function TaskList({ userId, greeting, firstName }: TaskListProps) {
                         </div>
                         <button
                           type="button"
-                          onClick={() => handleDeleteTask(task.id)}
+                          onClick={() => setTaskToDelete(task)}
                           className="p-1.5 rounded-md hover:bg-red-500/20 text-white/50 hover:text-red-400 transition-colors"
                           title="Eliminar tarea"
                         >
                           <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="lucide lucide-trash-icon lucide-trash"><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
                         </button>
                       </div>
-
-
-
-                    </div>
+                    </SortableTask>
                   ))}
-                </div>
+                </TaskDropZone>
               </div>
                 ))}
               </div>
             )}
+              </TaskDnd>
             </div>
             
             {/* Productivity Widget and Extras as 3rd Column */}
@@ -1219,6 +1278,16 @@ export function TaskList({ userId, greeting, firstName }: TaskListProps) {
           }}
         />
       )}
+
+      <ConfirmDialog
+        open={taskToDelete !== null}
+        title={`¿Eliminar "${taskToDelete?.title ?? ""}"?`}
+        description="También se borrarán sus notas y recordatorios. Esta acción no se puede deshacer."
+        confirmLabel="Eliminar"
+        isLoading={isDeleting}
+        onConfirm={handleDeleteTask}
+        onCancel={() => setTaskToDelete(null)}
+      />
     </div>
   )
 }
