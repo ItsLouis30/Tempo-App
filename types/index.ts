@@ -1,3 +1,5 @@
+import type { Recurrence } from "@/lib/recurrence"
+
 export interface Tag {
   id: string
   name: string
@@ -18,6 +20,15 @@ export interface Task {
   created_at: string
   tags?: Tag[]
   progress?: number
+  recurrence?: Recurrence | null
+}
+
+export interface Subtask {
+  id: string
+  task_id: string
+  title: string
+  done: boolean
+  position: number
 }
 
 // Datos públicos de un tablero compartido (get_shared_board_data)

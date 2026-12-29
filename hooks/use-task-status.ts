@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react"
 import { mutate } from "swr"
 import { useRadixToast } from "@/components/ui/toast-provider"
 import { createClient } from "@/lib/supabase/client"
+import { toDateTimeLocalValue } from "@/lib/peru-time"
+import { describeRecurrence } from "@/lib/recurrence"
 import { groupByDueDate } from "@/lib/today-tasks"
 import type { Task } from "@/types"
 
@@ -38,13 +40,14 @@ export function useTaskStatus(userId: string, tasks: Task[]) {
   /** Resalta una tarea que se acaba de terminar. */
   const celebrate = (task: Task, undo?: () => void) => {
     setJustCompletedId(task.id)
+    const repeats = task.recurrence && describeRecurrence(task.recurrence, toDateTimeLocalValue(task.due_date))
     const action = undo && { label: "Deshacer", onClick: undo }
 
     if (isLastForToday(tasks, task)) {
       showToast("Terminaste lo de hoy", "Ya no queda nada para hoy.", { action, celebrate: true })
     } else {
       const message = DONE_MESSAGES[Math.floor(Math.random() * DONE_MESSAGES.length)]
-      showToast(message, task.title, { action, celebrate: true })
+      showToast(message, repeats ? `${task.title}. Se repite ${repeats}.` : task.title, { action, celebrate: true })
     }
   }
 
@@ -55,7 +58,7 @@ export function useTaskStatus(userId: string, tasks: Task[]) {
       { revalidate: false }
     )
 
-  const setStatus = (taskId: string, next: TaskStatus, previous: TaskStatus) => {
+  const setStatus = ({ id: taskId, recurrence }: Task, next: TaskStatus, previous: TaskStatus) => {
     show(taskId, next)
 
     const save = async () => {
@@ -75,6 +78,8 @@ export function useTaskStatus(userId: string, tasks: Task[]) {
         if (pendingSaves.current.get(taskId) === current) pendingSaves.current.delete(taskId)
         // Con todo guardado, se comprueba contra el servidor
         if (pendingSaves.current.size === 0) mutate(key)
+        // La siguiente de una tarea repetitiva llega con sus propias subtareas
+        if (recurrence) mutate(`subtasks-${userId}`)
       })
     pendingSaves.current.set(taskId, current)
   }
@@ -82,12 +87,12 @@ export function useTaskStatus(userId: string, tasks: Task[]) {
   const toggleComplete = (task: Task) => {
     const previous: TaskStatus = { status: task.status, progress: task.progress ?? 0 }
     if (task.status === "done") {
-      setStatus(task.id, PENDING, previous)
+      setStatus(task, PENDING, previous)
       return
     }
 
-    setStatus(task.id, DONE, previous)
-    celebrate(task, () => setStatus(task.id, previous, DONE))
+    setStatus(task, DONE, previous)
+    celebrate(task, () => setStatus(task, previous, DONE))
   }
 
   return { toggleComplete, celebrate, justCompletedId }

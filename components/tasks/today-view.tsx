@@ -3,6 +3,7 @@
 import { useState } from "react"
 import { AnimatePresence, motion, MotionConfig, useIsPresent } from "framer-motion"
 import { AlertCircle, CalendarDays, Inbox, type LucideIcon, Pencil, Sun, Trash2 } from "lucide-react"
+import { RecurrenceLabel } from "@/components/tasks/recurrence-label"
 import { Checkbox } from "@/components/ui/checkbox"
 import { END_OF_DAY, formatDue, toDateTimeLocalValue } from "@/lib/peru-time"
 import { groupByDueDate } from "@/lib/today-tasks"
@@ -15,6 +16,8 @@ interface TaskActions {
   onToggle: (task: Task) => void
   onEdit: (task: Task) => void
   onDelete: (task: Task) => void
+  renderSubtaskToggle: (task: Task) => React.ReactNode
+  renderSubtasks: (task: Task) => React.ReactNode
 }
 
 interface TodayViewProps extends TaskActions {
@@ -109,7 +112,7 @@ interface TodayTaskProps extends TaskActions {
   isOverdue: boolean
 }
 
-function TodayTask({ task, now, isOverdue, onToggle, onEdit, onDelete }: TodayTaskProps) {
+function TodayTask({ task, now, isOverdue, onToggle, onEdit, onDelete, renderSubtaskToggle, renderSubtasks }: TodayTaskProps) {
   // Al marcarla sale de la lista: mientras se va, se ve ya tachada
   const [wasToggled, setWasToggled] = useState(false)
   const isPresent = useIsPresent()
@@ -128,70 +131,75 @@ function TodayTask({ task, now, isOverdue, onToggle, onEdit, onDelete }: TodayTa
       className="overflow-hidden"
     >
       <div className="pb-2">
-        <div className={`glass-card flex items-start gap-3 p-4 ${isDone ? "task-completed" : ""}`}>
-          <Checkbox
-            checked={isDone}
-            disabled={!isPresent}
-            onCheckedChange={() => {
-              setWasToggled(true)
-              onToggle(task)
-            }}
-            aria-label={`Completar ${task.title}`}
-            className="mt-0.5 h-5 w-5 rounded border-2 border-white/30 disabled:opacity-100 data-[state=checked]:border-[#FCEE8E] data-[state=checked]:bg-[#FCEE8E] data-[state=checked]:text-black"
-          />
+        <div className={`glass-card p-4 ${isDone ? "task-completed" : ""}`}>
+          <div className="flex items-start gap-3">
+            <Checkbox
+              checked={isDone}
+              disabled={!isPresent}
+              onCheckedChange={() => {
+                setWasToggled(true)
+                onToggle(task)
+              }}
+              aria-label={`Completar ${task.title}`}
+              className="mt-0.5 h-5 w-5 rounded border-2 border-white/30 disabled:opacity-100 data-[state=checked]:border-[#FCEE8E] data-[state=checked]:bg-[#FCEE8E] data-[state=checked]:text-black"
+            />
 
-          <div className="min-w-0 flex-1">
-            <p className="break-words font-medium leading-snug">
-              <span data-done={isDone} className={`task-strike ${isDone ? "text-white/60" : "text-white/90"}`}>
-                {task.title}
-              </span>
-            </p>
-            {task.description && <p className="mt-0.5 line-clamp-1 text-xs text-white/60">{task.description}</p>}
+            <div className="min-w-0 flex-1">
+              <p className="break-words font-medium leading-snug">
+                <span data-done={isDone} className={`task-strike ${isDone ? "text-white/60" : "text-white/90"}`}>
+                  {task.title}
+                </span>
+              </p>
+              {task.description && <p className="mt-0.5 line-clamp-1 text-xs text-white/60">{task.description}</p>}
 
-            <div className="mt-1.5 flex flex-wrap empty:hidden items-center gap-x-3 gap-y-1.5 text-xs">
-              {showDue && (
-                <span className={`inline-block first-letter:uppercase ${isOverdue ? "font-medium text-red-300" : "text-white/60"}`}>
-                  {isOverdue && "Venció "}
-                  {formatDue(due, now)}
-                </span>
-              )}
-              {task.priority === 1 && (
-                <span className="rounded border border-red-500/30 bg-red-500/20 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-red-300">
-                  Alta
-                </span>
-              )}
-              {task.tags?.map((tag) => (
-                <span
-                  key={tag.id}
-                  className="rounded-full px-2 py-0.5 text-[10px] font-medium text-black"
-                  style={{ backgroundColor: tag.color || "#FFF59D" }}
-                >
-                  {tag.name}
-                </span>
-              ))}
+              <div className="mt-1.5 flex flex-wrap empty:hidden items-center gap-x-3 gap-y-1.5 text-xs">
+                {showDue && (
+                  <span className={`inline-block first-letter:uppercase ${isOverdue ? "font-medium text-red-300" : "text-white/60"}`}>
+                    {isOverdue && "Venció "}
+                    {formatDue(due, now)}
+                  </span>
+                )}
+                <RecurrenceLabel task={task} />
+                {task.priority === 1 && (
+                  <span className="rounded border border-red-500/30 bg-red-500/20 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-red-300">
+                    Alta
+                  </span>
+                )}
+                {task.tags?.map((tag) => (
+                  <span
+                    key={tag.id}
+                    className="rounded-full px-2 py-0.5 text-[10px] font-medium text-black"
+                    style={{ backgroundColor: tag.color || "#FFF59D" }}
+                  >
+                    {tag.name}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex shrink-0 gap-1">
+              {renderSubtaskToggle(task)}
+              <button
+                type="button"
+                onClick={() => onEdit(task)}
+                aria-label={`Editar ${task.title}`}
+                title="Editar tarea"
+                className="rounded-md p-1.5 text-white/50 transition-colors hover:bg-white/10 hover:text-white"
+              >
+                <Pencil className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onDelete(task)}
+                aria-label={`Eliminar ${task.title}`}
+                title="Eliminar tarea"
+                className="rounded-md p-1.5 text-white/50 transition-colors hover:bg-white/10 hover:text-red-400"
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
             </div>
           </div>
-
-          <div className="flex shrink-0 gap-1">
-            <button
-              type="button"
-              onClick={() => onEdit(task)}
-              aria-label={`Editar ${task.title}`}
-              title="Editar tarea"
-              className="rounded-md p-1.5 text-white/50 transition-colors hover:bg-white/10 hover:text-white"
-            >
-              <Pencil className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => onDelete(task)}
-              aria-label={`Eliminar ${task.title}`}
-              title="Eliminar tarea"
-              className="rounded-md p-1.5 text-white/50 transition-colors hover:bg-white/10 hover:text-red-400"
-            >
-              <Trash2 className="h-4 w-4" />
-            </button>
-          </div>
+          <div className="mt-2 pl-8 empty:hidden">{renderSubtasks(task)}</div>
         </div>
       </div>
     </motion.li>

@@ -1,10 +1,13 @@
 import { addDays, END_OF_DAY, getWeekday } from "@/lib/peru-time"
+import type { Recurrence } from "@/lib/recurrence"
 
 export interface ParsedTask {
   /** El texto sin la parte de la fecha. */
   title: string
   /** Fecha límite, "AAAA-MM-DDTHH:MM" en hora de Perú. */
   dueDate: string
+  /** "cada lunes", "todos los días"...; null si no se repite. */
+  recurrence: Recurrence | null
 }
 
 interface Found {
@@ -18,6 +21,9 @@ interface Found {
   ambiguous?: boolean
   /** El texto se queda en el título, porque dice más que la fecha ("esta noche"). */
   keep?: boolean
+  recurrence?: Recurrence
+  /** Primera vez que toca, a partir de un día. */
+  firstDay?: (from: string) => string | null
 }
 
 const WEEKDAYS = ["domingo", "lunes", "martes", "miercoles", "jueves", "viernes", "sabado"]
@@ -98,6 +104,56 @@ function findLast(
   return best
 }
 
+const PERIODS: Record<string, Recurrence> = { dia: "daily", semana: "weekly", mes: "monthly", ano: "yearly" }
+
+function findRecurrence(text: string): Found | null {
+  const sameDay = (day: string) => day
+  const skipWeekend = (day: string) => addDays(day, { 6: 2, 0: 1 }[getWeekday(day)] ?? 0)
+
+  return findLast(text, [
+    // "cada día", "todos los meses", "una vez al mes"
+    [
+      String.raw`(?<!\d\s+de\s+)\b(?:cada|una\s+vez\s+(?:al?|por)(?:\s+la)?)\s+(dia|semana|mes|ano)\b(?!\s+santa\b)`,
+      (m) => ({ recurrence: PERIODS[m[1]], firstDay: sameDay }),
+    ],
+    [
+      String.raw`\btod[oa]s\s+l[oa]s\s+(dia|semana|mes|ano)(?:e?s)\b`,
+      (m) => ({ recurrence: PERIODS[m[1]], firstDay: sameDay }),
+    ],
+    [
+      String.raw`\b(diaria|semanal|mensual|anual)mente\b`,
+      (m) => ({
+        recurrence: ({ diaria: "daily", semanal: "weekly", mensual: "monthly", anual: "yearly" } as const)[
+          m[1] as "diaria" | "semanal" | "mensual" | "anual"
+        ],
+        firstDay: sameDay,
+      }),
+    ],
+    // "cada noche": se queda en el título, porque dice más que "cada día"
+    [
+      String.raw`\b(?:cada\s+(?:manana|tarde|noche)|todas\s+las\s+(?:manana|tarde|noche)s)\b`,
+      () => ({ recurrence: "daily", firstDay: sameDay, keep: true }),
+    ],
+    [
+      String.raw`\b(?:de\s+lunes\s+a\s+viernes|entre\s+semana)\b`,
+      () => ({ recurrence: "weekdays", firstDay: skipWeekend }),
+    ],
+    // "cada lunes", "los viernes"; varios días a la vez no se pueden guardar
+    [
+      String.raw`\b(?:cada|(?:todos\s+)?los)\s+${WEEKDAY}s?\b(?!\s*(?:a|al|y|e|,)\s+(?:los\s+)?${WEEKDAY}s?\b)`,
+      (m) => ({
+        recurrence: "weekly",
+        firstDay: (from) => addDays(from, (WEEKDAYS.indexOf(m[1]) - getWeekday(from) + 7) % 7),
+      }),
+    ],
+    // "el 15 de cada mes"
+    [
+      String.raw`${LEAD}\b(?:el|los|cada)\s+(?:dias?\s+)?(\d{1,2})\s+de\s+(?:cada|todos\s+los)\s+mes(?:es)?\b`,
+      (m) => (toDay(2000, 1, Number(m[1])) ? { recurrence: "monthly", firstDay: (from) => nextDate(from, Number(m[1])) } : null),
+    ],
+  ])
+}
+
 function findDate(text: string, now: string): Found | null {
   const today = now.slice(0, 10)
   const before = (match: RegExpMatchArray) => text.slice(0, match.index)
@@ -147,7 +203,7 @@ function findDate(text: string, now: string): Found | null {
     ],
     // "el 15", solo si no sigue otra palabra ("leer el 15 capítulo")
     [
-      String.raw`${LEAD}\b(?:el|del|al)\s+(?:dia\s+)?(\d{1,2})(?=\s*$|\s*[,.;)]|\s+(?:a\s+las?|al\s+mediodia|\d{1,2}(?::\d{2}|\s*[ap]\.?\s?m))\b)`,
+      String.raw`${LEAD}\b(?:el|del|al)\s+(?:dia\s+)?(\d{1,2})(?=\s*$|\s*[,.;)|]|\s+(?:a\s+las?|al\s+mediodia|\d{1,2}(?::\d{2}|\s*[ap]\.?\s?m))\b)`,
       (m) => asDay(nextDate(today, Number(m[1]))),
     ],
     // "lunes 4", si de verdad cae en lunes
@@ -235,18 +291,28 @@ export function parseTaskDate(input: string, now: string): ParsedTask | null {
   const text = fold(original)
   if (text.length !== original.length) return null
 
-  const date = findDate(text, now)
-  // Se tapa la fecha para que la hora no lea sus números
-  const rest = date ? text.slice(0, date.start) + "|".repeat(date.end - date.start) + text.slice(date.end) : text
-  const hour = date?.time ? null : findTime(rest, date !== null)
-  if (!date && !hour) return null
+  // Lo ya leído se tapa, para que no se lea dos veces
+  const cover = (value: string, found: Found | null) =>
+    found ? value.slice(0, found.start) + "|".repeat(found.end - found.start) + value.slice(found.end) : value
+
+  const repeat = findRecurrence(text)
+  const withoutRepeat = cover(text, repeat)
+  const date = findDate(withoutRepeat, now)
+  const hour = date?.time ? null : findTime(cover(withoutRepeat, date), date !== null || repeat !== null)
+  if (!repeat && !date && !hour) return null
 
   const today = now.slice(0, 10)
   let day = date?.day ?? today
   let time = date?.time ?? hour?.time ?? END_OF_DAY
 
-  if (hour?.time) {
-    const isPast = () => `${day}T${time}` <= now
+  const isPast = () => `${day}T${time}` <= now
+
+  if (repeat && !date) {
+    // "cada lunes a las 5": la primera vez que toque
+    if (hour?.ambiguous && Number(time.slice(0, 2)) <= 6) time = addTwelveHours(time)
+    day = repeat.firstDay?.(today) ?? today
+    if (isPast()) day = repeat.firstDay?.(addDays(today, 1)) ?? day
+  } else if (hour?.time) {
     if (hour.ambiguous) {
       // "a las 5" suele ser por la tarde; "a las 9", por la mañana, salvo que ya haya pasado
       if (Number(time.slice(0, 2)) <= 6 || isPast()) time = addTwelveHours(time)
@@ -258,7 +324,7 @@ export function parseTaskDate(input: string, now: string): ParsedTask | null {
     }
   }
 
-  const removed = [date, hour]
+  const removed = [repeat, date, hour]
     .filter((found): found is Found => found !== null && !found.keep)
     .sort((a, b) => b.start - a.start)
   let title = original
@@ -269,5 +335,5 @@ export function parseTaskDate(input: string, now: string): ParsedTask | null {
     .replace(/^[\s,;:-]+|[\s,;:-]+$/g, "")
 
   // Si solo se escribió la fecha, hace falta algún nombre
-  return { title: title || original, dueDate: `${day}T${time}` }
+  return { title: title || original, dueDate: `${day}T${time}`, recurrence: repeat?.recurrence ?? null }
 }

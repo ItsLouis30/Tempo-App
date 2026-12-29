@@ -8,11 +8,15 @@ import { QuickNotesWidget } from "@/components/tasks/quick-notes-widget"
 import { DailyQuote } from "@/components/tasks/daily-quote"
 import { SortableTask, TaskDnd, TaskDragHandle, TaskDropZone } from "@/components/tasks/task-dnd"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
+import { RecurrenceLabel } from "@/components/tasks/recurrence-label"
+import { SubtaskList, SubtaskToggle } from "@/components/tasks/subtasks"
 import { TodayView } from "@/components/tasks/today-view"
+import { useSubtasks } from "@/hooks/use-subtasks"
 import { useTaskStatus } from "@/hooks/use-task-status"
 import { type TaskView, useTaskView } from "@/hooks/use-task-view"
 import { parseTaskDate } from "@/lib/parse-task-date"
 import { formatDue, toDateTimeLocalValue, toPeruISOString } from "@/lib/peru-time"
+import { describeRecurrence, RECURRENCE_OPTIONS, type Recurrence } from "@/lib/recurrence"
 import { planTaskMove } from "@/lib/task-order"
 
 import { useRef, useState } from "react"
@@ -24,7 +28,7 @@ import { createBrowserClient } from "@supabase/ssr"
 import useSWR, { mutate } from "swr"
 import { useRadixToast } from "@/components/ui/toast-provider"
 
-import { Tag, Task } from "@/types"
+import { Subtask, Tag, Task } from "@/types"
 
 interface TaskListProps {
   userId: string
@@ -82,7 +86,7 @@ const VIEW_OPTIONS: { id: TaskView; label: string; icon: typeof Sun }[] = [
   { id: "list", label: "Lista", icon: List },
 ]
 
-const EMPTY_TASK = { title: "", description: "", start_date: "", due_date: "", priority: 2 }
+const EMPTY_TASK = { title: "", description: "", start_date: "", due_date: "", priority: 2, recurrence: "" as Recurrence | "" }
 
 export function TaskList({ userId }: TaskListProps) {
   const router = useRouter();
@@ -122,16 +126,12 @@ export function TaskList({ userId }: TaskListProps) {
   const [newTagColor, setNewTagColor] = useState(TAG_COLORS[0].value)
   const [isCreatingTag, setIsCreatingTag] = useState(false)
 
-  // Task expansion and editing states
-  const [expandedTaskId, setExpandedTaskId] = useState<string | null>(null)
+  // Tarea con la lista de subtareas abierta
+  const [openSubtasksId, setOpenSubtasksId] = useState<string | null>(null)
+
+  // Editing states
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null)
-  const [editTask, setEditTask] = useState({
-    title: "",
-    description: "",
-    start_date: "",
-    due_date: "",
-    priority: 2
-  })
+  const [editTask, setEditTask] = useState(EMPTY_TASK)
   const [editSelectedTags, setEditSelectedTags] = useState<Tag[]>([])
   const [editActiveTab, setEditActiveTab] = useState<TabType>("descripcion")
   const [showEditTagModal, setShowEditTagModal] = useState(false)
@@ -148,6 +148,7 @@ export function TaskList({ userId }: TaskListProps) {
   )
 
   const { toggleComplete, celebrate, justCompletedId } = useTaskStatus(userId, tasks)
+  const { isReady: hasSubtasks, getSubtasks, addSubtask, updateSubtask, removeSubtask } = useSubtasks(userId)
 
   const { data: userTags = [] } = useSWR(
     `tags-${userId}`,
@@ -215,10 +216,10 @@ export function TaskList({ userId }: TaskListProps) {
       ? parseTaskDate(newTask.title, localNow())
       : null
 
-  const getQuickDraft = () => ({
+  const getQuickDraft = (): typeof EMPTY_TASK => ({
     ...newTask,
     ...getDefaultDates(),
-    ...(writtenDate && { title: writtenDate.title, due_date: writtenDate.dueDate })
+    ...(writtenDate && { title: writtenDate.title, due_date: writtenDate.dueDate, recurrence: writtenDate.recurrence ?? "" })
   })
 
   const askForTitle = () => {
@@ -280,6 +281,7 @@ export function TaskList({ userId }: TaskListProps) {
           start_date: draft.start_date ? toPeruISOString(draft.start_date) : null,
           due_date: draft.due_date ? toPeruISOString(draft.due_date) : null,
           priority: draft.priority,
+          ...(draft.recurrence && { recurrence: draft.recurrence }),
           position: newPosition,
           status: "pending",
           progress: 0
@@ -295,7 +297,9 @@ export function TaskList({ userId }: TaskListProps) {
       showToast(
         "Tarea creada ✔",
         draft.due_date
-          ? `"${newTaskData.title}" vence ${formatDue(draft.due_date, localNow())}`
+          ? `"${newTaskData.title}" vence ${formatDue(draft.due_date, localNow())}${
+              draft.recurrence ? ` y se repite ${describeRecurrence(draft.recurrence, draft.due_date)}` : ""
+            }`
           : `"${newTaskData.title}" fue agregada correctamente`
       )
 
@@ -397,17 +401,17 @@ export function TaskList({ userId }: TaskListProps) {
       description: task.description || "",
       start_date: toDateTimeLocalValue(task.start_date),
       due_date: toDateTimeLocalValue(task.due_date),
-      priority: task.priority
+      priority: task.priority,
+      recurrence: task.recurrence ?? ""
     })
     setEditSelectedTags(task.tags || [])
     setEditActiveTab("descripcion")
-    setExpandedTaskId(task.id)
   }
 
   const handleCancelEdit = () => {
     setTitleMissing(false)
     setEditingTaskId(null)
-    setEditTask({ title: "", description: "", start_date: "", due_date: "", priority: 2 })
+    setEditTask(EMPTY_TASK)
     setEditSelectedTags([])
     setEditActiveTab("descripcion")
   }
@@ -419,6 +423,8 @@ export function TaskList({ userId }: TaskListProps) {
       return
     }
 
+    const previousRecurrence = tasks.find((task) => task.id === editingTaskId)?.recurrence ?? ""
+
     setIsSaving(true)
     try {
       const { error } = await supabase
@@ -428,7 +434,8 @@ export function TaskList({ userId }: TaskListProps) {
           description: editTask.description.trim() || null,
           start_date: editTask.start_date ? toPeruISOString(editTask.start_date) : null,
           due_date: editTask.due_date ? toPeruISOString(editTask.due_date) : null,
-          priority: editTask.priority
+          priority: editTask.priority,
+          ...(editTask.recurrence !== previousRecurrence && { recurrence: editTask.recurrence || null })
         })
         .eq("id", editingTaskId)
 
@@ -532,11 +539,44 @@ export function TaskList({ userId }: TaskListProps) {
       showToast("Error ✖", "No se pudo mover la tarea.")
       mutate(`tasks-${userId}`)
     }
+    // La siguiente de una tarea repetitiva llega con sus propias subtareas
+    if (statusChange && task.recurrence) mutate(`subtasks-${userId}`)
   }
 
-  const toggleExpand = (taskId: string) => {
-    setExpandedTaskId(expandedTaskId === taskId ? null : taskId)
+  const handleToggleSubtask = (task: Task, subtask: Subtask) => {
+    updateSubtask(subtask, { done: !subtask.done })
+
+    // Era el último paso: la tarea no se cierra sola, se ofrece hacerlo
+    const isLastStep = !subtask.done && getSubtasks(task.id).every(({ id, done }) => done || id === subtask.id)
+    if (isLastStep && task.status !== "done") {
+      showToast("Todos los pasos listos", task.title, {
+        action: { label: "Completar tarea", onClick: () => toggleComplete(task) },
+        celebrate: true,
+      })
+    }
   }
+
+  const renderSubtaskToggle = (task: Task) =>
+    hasSubtasks && (
+      <SubtaskToggle
+        taskTitle={task.title}
+        subtasks={getSubtasks(task.id)}
+        isOpen={openSubtasksId === task.id}
+        onClick={() => setOpenSubtasksId(openSubtasksId === task.id ? null : task.id)}
+      />
+    )
+
+  const renderSubtasks = (task: Task) =>
+    hasSubtasks && openSubtasksId === task.id && (
+      <SubtaskList
+        taskTitle={task.title}
+        subtasks={getSubtasks(task.id)}
+        onAdd={(title) => addSubtask(task.id, title)}
+        onToggle={(subtask) => handleToggleSubtask(task, subtask)}
+        onRename={(subtask, title) => updateSubtask(subtask, { title })}
+        onRemove={removeSubtask}
+      />
+    )
 
   const filteredTags = userTags.filter((tag) =>
     tag.name.toLowerCase().includes(tagSearchQuery.toLowerCase())
@@ -698,6 +738,23 @@ export function TaskList({ userId }: TaskListProps) {
                             <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-4 h-4 text-white/50 pointer-events-none" />
                           </div>
                         </div>
+                        <div className="space-y-2">
+                          <label htmlFor="task-recurrence" className="block text-sm text-white/70">Se repite:</label>
+                          <div className="relative">
+                            <select
+                              id="task-recurrence"
+                              value={currentTask.recurrence}
+                              onChange={(e) => setCurrentTask({ ...currentTask, recurrence: e.target.value as Recurrence | "" })}
+                              className="w-full appearance-none bg-white/5 border border-white/10 rounded px-3 py-2 pr-8 text-sm text-white focus:outline-none focus:ring-1 focus:ring-white/30 cursor-pointer [&>option]:bg-black [&>option]:text-white"
+                            >
+                              <option value="">No se repite</option>
+                              {RECURRENCE_OPTIONS.map(({ value, label }) => (
+                                <option key={value} value={value}>{label}</option>
+                              ))}
+                            </select>
+                            <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-4 h-4 text-white/50 pointer-events-none" />
+                          </div>
+                        </div>
                       </div>
                     )}
 
@@ -853,7 +910,10 @@ export function TaskList({ userId }: TaskListProps) {
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                 <p id="quick-task-hint" role="status" className="flex items-center gap-1.5 text-green-300">
                   <CalendarCheck className="h-4 w-4 shrink-0" />
-                  Vence {formatDue(writtenDate.dueDate, localNow())}
+                  <span>
+                    Vence {formatDue(writtenDate.dueDate, localNow())}
+                    {writtenDate.recurrence && ` · Se repite ${describeRecurrence(writtenDate.recurrence, writtenDate.dueDate)}`}
+                  </span>
                 </p>
                 <button
                   type="button"
@@ -868,7 +928,7 @@ export function TaskList({ userId }: TaskListProps) {
               </div>
             ) : (
               <p id="quick-task-hint" className="text-xs text-white/60">
-                Vencerá en 3 días, o escribe la fecha: «informe mañana 5pm», «pagar luz el viernes».
+                Vencerá en 3 días, o escribe la fecha: «informe mañana 5pm», «gym cada lunes».
               </p>
             )}
           </div>
@@ -1027,6 +1087,8 @@ export function TaskList({ userId }: TaskListProps) {
                   onToggle={toggleComplete}
                   onEdit={handleStartEdit}
                   onDelete={setTaskToDelete}
+                  renderSubtaskToggle={renderSubtaskToggle}
+                  renderSubtasks={renderSubtasks}
                 />
               ) : (
               <TaskDnd
@@ -1038,63 +1100,68 @@ export function TaskList({ userId }: TaskListProps) {
               {(groups) => "list" in groups ? (
                 <TaskDropZone id="list" taskIds={groups.list} className="flex flex-col gap-2">
             {toTasks(groups.list).map(task => (
-              <SortableTask key={task.id} id={task.id} className={`glass-card flex items-center justify-between p-4 group shadow-sm hover:shadow-md ${task.id === justCompletedId ? "task-completed" : ""}`}>
-                <div className="flex items-center gap-4 flex-1">
-                  <TaskDragHandle title={task.title} />
-                  <Checkbox
-                    checked={task.status === "done"}
-                    onCheckedChange={() => toggleComplete(task)}
-                    className="h-5 w-5 rounded border-2 border-white/20 data-[state=checked]:bg-[#FCEE8E] data-[state=checked]:border-[#FCEE8E] data-[state=checked]:text-black"
-                  />
-                  <div className="flex-1 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-6">
-                    <div className="flex flex-col gap-0.5 flex-1">
-                      <h3 className={`font-medium ${task.status === "done" ? "line-through text-white/40" : "text-white/90"}`}>
-                        {task.title}
-                      </h3>
-                      {task.description && (
-                        <p className={`text-xs ${task.status === "done" ? "text-white/20" : "text-white/50"} line-clamp-1`}>
-                          {task.description}
-                        </p>
-                      )}
-                    </div>
+              <SortableTask key={task.id} id={task.id} className={`glass-card p-4 group shadow-sm hover:shadow-md ${task.id === justCompletedId ? "task-completed" : ""}`}>
+                <div className="flex items-center justify-between">
+                  <div className="flex min-w-0 items-center gap-4 flex-1">
+                    <TaskDragHandle title={task.title} />
+                    <Checkbox
+                      checked={task.status === "done"}
+                      onCheckedChange={() => toggleComplete(task)}
+                      className="h-5 w-5 rounded border-2 border-white/20 data-[state=checked]:bg-[#FCEE8E] data-[state=checked]:border-[#FCEE8E] data-[state=checked]:text-black"
+                    />
+                    <div className="min-w-0 flex-1 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-6">
+                      <div className="flex min-w-0 flex-col gap-0.5 flex-1 break-words">
+                        <h3 className={`font-medium ${task.status === "done" ? "line-through text-white/40" : "text-white/90"}`}>
+                          {task.title}
+                        </h3>
+                        {task.description && (
+                          <p className={`text-xs ${task.status === "done" ? "text-white/20" : "text-white/50"} line-clamp-1`}>
+                            {task.description}
+                          </p>
+                        )}
+                      </div>
                     
-                    <div className="flex items-center gap-3 shrink-0">
-                      {task.priority && (
-                        <span className={`text-[10px] uppercase tracking-wider font-bold px-2 py-0.5 rounded border ${
-                          task.priority === 1 ? "bg-red-500/20 text-red-400 border-red-500/30" : 
-                          task.priority === 2 ? "bg-yellow-500/20 text-yellow-400 border-yellow-500/30" : 
-                          "bg-blue-500/20 text-blue-400 border-blue-500/30"
-                        }`}>
-                          {task.priority === 1 ? "Alta" : task.priority === 2 ? "Media" : "Baja"}
-                        </span>
-                      )}
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:shrink-0">
+                        {renderSubtaskToggle(task)}
+                        {task.priority && (
+                          <span className={`text-[10px] uppercase tracking-wider font-bold px-2 py-0.5 rounded border ${
+                            task.priority === 1 ? "bg-red-500/20 text-red-400 border-red-500/30" : 
+                            task.priority === 2 ? "bg-yellow-500/20 text-yellow-400 border-yellow-500/30" : 
+                            "bg-blue-500/20 text-blue-400 border-blue-500/30"
+                          }`}>
+                            {task.priority === 1 ? "Alta" : task.priority === 2 ? "Media" : "Baja"}
+                          </span>
+                        )}
                       
-                      {task.due_date && (
-                        <span className="text-xs text-white/50 flex items-center gap-1">
-                          <Calendar className="w-3 h-3" />
-                          {new Date(task.due_date).toLocaleDateString()}
-                        </span>
-                      )}
+                        {task.due_date && (
+                          <span className="text-xs text-white/50 flex items-center gap-1">
+                            <Calendar className="w-3 h-3" />
+                            {new Date(task.due_date).toLocaleDateString()}
+                          </span>
+                        )}
+                        <RecurrenceLabel task={task} />
                       
-                      {task.tags && task.tags.length > 0 && (
-                        <div className="flex items-center gap-1">
-                          {task.tags.map(t => (
-                            <span key={t.id} className="w-2 h-2 rounded-full" style={{ backgroundColor: t.color || '#888' }} title={t.name} />
-                          ))}
-                        </div>
-                      )}
+                        {task.tags && task.tags.length > 0 && (
+                          <div className="flex items-center gap-1">
+                            {task.tags.map(t => (
+                              <span key={t.id} className="w-2 h-2 rounded-full" style={{ backgroundColor: t.color || '#888' }} title={t.name} />
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     </div>
                   </div>
-                </div>
                 
-                <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                   <button onClick={() => handleStartEdit(task)} className="p-2 text-white/50 hover:text-white hover:bg-white/10 rounded-full transition-colors">
-                     <Pencil className="w-4 h-4" />
-                   </button>
-                   <button onClick={() => setTaskToDelete(task)} className="p-2 text-white/50 hover:text-red-400 hover:bg-white/10 rounded-full transition-colors">
-                     <X className="w-4 h-4" />
-                   </button>
+                  <div className="flex shrink-0 flex-col items-center sm:flex-row sm:gap-2 transition-opacity group-hover:opacity-100 focus-within:opacity-100 [@media(hover:hover)]:opacity-0">
+                     <button onClick={() => handleStartEdit(task)} className="p-2 text-white/50 hover:text-white hover:bg-white/10 rounded-full transition-colors">
+                       <Pencil className="w-4 h-4" />
+                     </button>
+                     <button onClick={() => setTaskToDelete(task)} className="p-2 text-white/50 hover:text-red-400 hover:bg-white/10 rounded-full transition-colors">
+                       <X className="w-4 h-4" />
+                     </button>
+                  </div>
                 </div>
+                <div className="mt-3 border-t border-white/10 pl-9 pt-2 empty:hidden">{renderSubtasks(task)}</div>
               </SortableTask>
             ))}
                 </TaskDropZone>
@@ -1144,6 +1211,7 @@ export function TaskList({ userId }: TaskListProps) {
                             {task.due_date ? formatDate(task.due_date) : formatDate(task.start_date)}
                           </div>
                         )}
+                        {task.recurrence && <div><RecurrenceLabel task={task} /></div>}
                         
                         <div className="flex flex-wrap gap-2 items-center">
                           <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
@@ -1167,6 +1235,8 @@ export function TaskList({ userId }: TaskListProps) {
                           ))}
                         </div>
                       </div>
+
+                      <div className="mb-4 pl-8 empty:hidden">{renderSubtasks(task)}</div>
 
                       {/* Task Toolbar */}
                       <div className="mt-auto pt-4 border-t border-white/10 flex items-center justify-between pl-8 gap-2">
@@ -1206,6 +1276,7 @@ export function TaskList({ userId }: TaskListProps) {
                           >
                             <Clock className="w-4 h-4" />
                           </button>
+                          {renderSubtaskToggle(task)}
                         </div>
                         <button
                           type="button"
@@ -1363,7 +1434,7 @@ export function TaskList({ userId }: TaskListProps) {
       <ConfirmDialog
         open={taskToDelete !== null}
         title={`¿Eliminar "${taskToDelete?.title ?? ""}"?`}
-        description="También se borrarán sus notas y recordatorios. Esta acción no se puede deshacer."
+        description="También se borrarán sus subtareas, notas y recordatorios. Esta acción no se puede deshacer."
         confirmLabel="Eliminar"
         isLoading={isDeleting}
         onConfirm={handleDeleteTask}
