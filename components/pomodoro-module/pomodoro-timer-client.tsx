@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useRef } from "react"
 import { Play, Pause, SquarePen, Coffee, Timer, Clock, PlusCircle, Volume2, VolumeX, SkipForward } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { useCountdown } from "@/hooks/use-countdown"
+import { useFocusTime } from "@/hooks/use-focus-time"
 import Link from "next/link"
 import { PomodoroSettingsModal } from "@/components/pomodoro-module/pomodoro-settings-modal"
 import { PomodoroCompletionModal } from "@/components/pomodoro-module/completion-modal-pomodoro"
@@ -47,7 +48,7 @@ export function PomodoroTimerClient({ task, userId }: PomodoroTimerClientProps) 
     // Si ya se completaron todos, quedarse en el último en vez de "5 / 4"
     Math.min((task.completed_cycles || 0) + 1, Math.max(1, task.pomodoro_cycles))
   )
-  const [totalFocusTime, setTotalFocusTime] = useState(task.total_focus_time)
+  const { totalFocusTime, saveFocusTime } = useFocusTime(task.id, "pomodoro", task.total_focus_time)
   const [isMuted, setIsMuted] = useState(false)
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
   const [showCompletionModal, setShowCompletionModal] = useState(false)
@@ -88,22 +89,6 @@ export function PomodoroTimerClient({ task, userId }: PomodoroTimerClientProps) 
     }
   }, [task.id, supabase])
 
-  // Save actual elapsed time when pomodoro completes
-  const saveActualFocusTime = async (elapsedMinutes: number) => {
-    if (elapsedMinutes <= 0) return
-    const newFocusTime = (totalFocusTime ?? 0) + elapsedMinutes
-    setTotalFocusTime(newFocusTime)
-
-    const { error } = await supabase
-      .from("tasks")
-      .update({ total_focus_time: newFocusTime })
-      .eq("id", task.id)
-
-    if (error) {
-      console.error("Error saving focus time:", error)
-    }
-  }
-
   // Pasar a la siguiente sesión, en pausa
   const goToNextSession = () => {
     if (sessionType === "pomodoro") {
@@ -130,12 +115,23 @@ export function PomodoroTimerClient({ task, userId }: PomodoroTimerClientProps) 
       const cycles = Math.min(completedCycles + 1, settings.pomodoro_cycles)
       setCompletedCycles(cycles)
       saveCycleProgress(cycles, settings.pomodoro_cycles)
-      saveActualFocusTime(activeMinutes)
+      saveFocusTime(activeMinutes)
     }
   }
 
-  const { timeLeft, isRunning, toggle, reset, setRemaining, getActiveMinutes } =
+  const { timeLeft, isRunning, toggle, reset, setRemaining, takeActiveMinutes } =
     useCountdown(task.pomodoro_duration * 60, handleSessionCompletion)
+
+  // Al cambiar de sesión o salir de la página, guardar los minutos ya trabajados
+  const savePartialSession = () => {
+    if (sessionType === "pomodoro") saveFocusTime(takeActiveMinutes())
+  }
+
+  const savePartialSessionRef = useRef(savePartialSession)
+  useEffect(() => {
+    savePartialSessionRef.current = savePartialSession
+  })
+  useEffect(() => () => savePartialSessionRef.current(), [])
 
   // Load notes
   useEffect(() => {
@@ -166,13 +162,12 @@ export function PomodoroTimerClient({ task, userId }: PomodoroTimerClientProps) 
 
 
   const skipSession = () => {
-    if (sessionType === "pomodoro") {
-      saveActualFocusTime(getActiveMinutes())
-    }
+    savePartialSession()
     goToNextSession()
   }
 
   const switchSession = (type: SessionType) => {
+    savePartialSession()
     setSessionType(type)
     reset(getSessionDuration(type))
   }

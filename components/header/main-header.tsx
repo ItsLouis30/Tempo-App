@@ -43,7 +43,7 @@ export async function MainHeader() {
         <div className="flex items-center">
           <Link href="/dashboard" className="flex items-center gap-2 group hover:drop-shadow-[0_0_12px_rgba(255,255,255,0.7)] transition-all">
             <Image src="/logo.png" alt="Tempo" width={36} height={36} className="transition-transform duration-300 ease-out group-hover:scale-110" />
-            <span className="font-bold text-lg drop-shadow-md text-white tracking-wide">
+            <span className="hidden sm:inline font-bold text-lg drop-shadow-md text-white tracking-wide">
               Tempo
             </span>
           </Link>

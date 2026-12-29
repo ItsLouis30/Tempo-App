@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useRef } from "react"
 import { Play, Pause, SquarePen, Coffee, PlusCircle, Volume2, VolumeX } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { useCountdown } from "@/hooks/use-countdown"
+import { useFocusTime } from "@/hooks/use-focus-time"
 import Link from "next/link"
 import { CronometroSettingsModal } from "./cronometro-settings-modal"
 import { CronometroCompletionModal } from "./completion-modal-cronometro"
@@ -39,7 +40,7 @@ export function CronometroTimerClient({ task, userId }: CronometroTimerClientPro
   const supabase = createClient()
 
   const [sessionType, setSessionType] = useState<SessionType>("work")
-  const [totalFocusTime, setTotalFocusTime] = useState(task.total_focus_time || 0)
+  const { totalFocusTime, saveFocusTime } = useFocusTime(task.id, "cronometro", task.total_focus_time)
   const [isMuted, setIsMuted] = useState(false)
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
   const [showCompletionModal, setShowCompletionModal] = useState(false)
@@ -55,29 +56,13 @@ export function CronometroTimerClient({ task, userId }: CronometroTimerClientPro
     return type === "work" ? estimatedMinutes * 60 : BREAK_DURATION
   }, [estimatedMinutes])
 
-  // Save actual elapsed time when work session completes
-  const saveActualFocusTime = async (elapsedMinutes: number) => {
-    if (elapsedMinutes <= 0) return
-    const newFocusTime = (totalFocusTime || 0) + elapsedMinutes
-    setTotalFocusTime(newFocusTime)
-
-    const { error } = await supabase
-      .from("tasks")
-      .update({ total_focus_time: newFocusTime })
-      .eq("id", task.id)
-
-    if (error) {
-      console.error("Error saving focus time:", error)
-    }
-  }
-
   const handleSessionCompletion = (activeMinutes: number) => {
     playNotificationSound()
 
     if (sessionType === "work") {
       // Show completion modal after work session
       setShowCompletionModal(true)
-      saveActualFocusTime(activeMinutes)
+      saveFocusTime(activeMinutes)
     } else {
       // After break, reset to work session
       setSessionType("work")
@@ -85,10 +70,21 @@ export function CronometroTimerClient({ task, userId }: CronometroTimerClientPro
     }
   }
 
-  const { timeLeft, isRunning, toggle, reset, setRemaining } = useCountdown(
+  const { timeLeft, isRunning, toggle, reset, setRemaining, takeActiveMinutes } = useCountdown(
     (task.estimated_minutes || 0) * 60,
     handleSessionCompletion
   )
+
+  // Al cambiar de sesión o salir de la página, guardar los minutos ya trabajados
+  const savePartialSession = () => {
+    if (sessionType === "work") saveFocusTime(takeActiveMinutes())
+  }
+
+  const savePartialSessionRef = useRef(savePartialSession)
+  useEffect(() => {
+    savePartialSessionRef.current = savePartialSession
+  })
+  useEffect(() => () => savePartialSessionRef.current(), [])
 
   // Load notes
   useEffect(() => {
@@ -117,6 +113,7 @@ export function CronometroTimerClient({ task, userId }: CronometroTimerClientPro
   }
 
   const switchSession = (type: SessionType) => {
+    savePartialSession()
     setSessionType(type)
     reset(getSessionDuration(type))
   }

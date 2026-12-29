@@ -31,7 +31,7 @@ export function useCountdown(
       if (remaining <= 0) {
         countdown.pause()
         setIsRunning(false)
-        onCompleteRef.current(countdown.activeMinutes)
+        onCompleteRef.current(countdown.takeActiveMinutes())
       }
     }
 
@@ -65,7 +65,7 @@ export function useCountdown(
     setTimeLeft(seconds)
   }, [countdown])
 
-  const getActiveMinutes = useCallback(() => countdown.activeMinutes, [countdown])
+  const takeActiveMinutes = useCallback(() => countdown.takeActiveMinutes(), [countdown])
 
-  return { timeLeft, isRunning, toggle, reset, setRemaining, getActiveMinutes }
+  return { timeLeft, isRunning, toggle, reset, setRemaining, takeActiveMinutes }
 }

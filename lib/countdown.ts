@@ -43,9 +43,15 @@ export class Countdown {
     return Math.ceil(this.remainingMs / 1000)
   }
 
-  get activeMinutes() {
+  /**
+   * Minutos completos de tiempo activo que aún no se han recogido. Al recogerlos se
+   * descuentan, así que nunca se cuentan dos veces.
+   */
+  takeActiveMinutes() {
     this.sync()
-    return Math.floor(this.activeMs / 60000)
+    const minutes = Math.floor(this.activeMs / 60000)
+    this.activeMs -= minutes * 60000
+    return minutes
   }
 
   private sync() {
