@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react"
 import { Share2, Link as LinkIcon, Check, X, AlertTriangle } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
+import { generateShareToken } from "@/lib/share-token"
 
 interface ShareButtonProps {
   userId: string
@@ -37,7 +38,7 @@ export function ShareButton({ userId }: ShareButtonProps) {
 
   const generateLink = async () => {
     setIsLoading(true)
-    const newToken = "tempo-" + Math.random().toString(36).substring(2, 10) + Date.now().toString(36)
+    const newToken = generateShareToken()
     
     // Check if token exists first, if so update it, if not insert
     const { data: existing } = await supabase

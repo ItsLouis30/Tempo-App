@@ -2,15 +2,15 @@
 
 import { useState, useEffect } from "react"
 import { Calendar, ChevronDown, ChevronUp, LayoutGrid, List } from "lucide-react"
+import type { SharedTag, SharedTask, SharedTaskTag } from "@/types"
 
 interface SharedBoardClientProps {
-  profile: any
-  tasks: any[]
-  tags: any[]
-  taskTags: any[]
+  tasks: SharedTask[]
+  tags: SharedTag[]
+  taskTags: SharedTaskTag[]
 }
 
-export function SharedBoardClient({ profile, tasks, tags, taskTags }: SharedBoardClientProps) {
+export function SharedBoardClient({ tasks, tags, taskTags }: SharedBoardClientProps) {
   const [viewMode, setViewMode] = useState<"kanban" | "list">("kanban")
   const [expandedTaskId, setExpandedTaskId] = useState<string | null>(null)
   const [mounted, setMounted] = useState(false)
@@ -152,7 +152,7 @@ export function SharedBoardClient({ profile, tasks, tags, taskTags }: SharedBoar
                         {getPriorityLabel(task.priority)}
                       </span>
                       
-                      {task.tags && task.tags.map((tag: any) => (
+                      {task.tags && task.tags.map((tag) => (
                         <span
                           key={tag.id}
                           className="text-[10px] px-2 py-0.5 rounded-full font-medium text-black"
@@ -195,7 +195,7 @@ export function SharedBoardClient({ profile, tasks, tags, taskTags }: SharedBoar
 
                   <div className="flex items-center gap-6 shrink-0">
                     <div className="flex gap-2">
-                      {task.tags && task.tags.slice(0, 3).map((tag: any) => (
+                      {task.tags && task.tags.slice(0, 3).map((tag) => (
                         <span
                           key={tag.id}
                           className="text-[10px] px-2 py-0.5 rounded-full font-medium text-black"

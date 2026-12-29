@@ -19,3 +19,23 @@ export interface Task {
   tags?: Tag[]
   progress?: number
 }
+
+// Datos públicos de un tablero compartido (get_shared_board_data)
+export type SharedTask = Pick<
+  Task,
+  "id" | "title" | "description" | "status" | "priority" | "start_date" | "due_date"
+>
+
+export type SharedTag = Pick<Tag, "id" | "name" | "color">
+
+export interface SharedTaskTag {
+  task_id: string
+  tag_id: string
+}
+
+export interface SharedBoardData {
+  profile: { full_name: string | null; theme: string | null } | null
+  tasks: SharedTask[]
+  tags: SharedTag[]
+  task_tags: SharedTaskTag[]
+}

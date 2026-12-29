@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server"
 import { notFound } from "next/navigation"
 import { SharedBoardClient } from "@/components/shared-board/shared-board-client"
 import { Suspense } from "react"
+import type { SharedBoardData } from "@/types"
 
 async function SharedBoardContent({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params
@@ -18,11 +19,20 @@ async function SharedBoardContent({ params }: { params: Promise<{ token: string 
   }
 
   // The RPC returns a JSON object with profile, tasks, tags, task_tags
-  const { profile, tasks, tags, task_tags } = data as any
+  const { profile, tasks, tags, task_tags } = data as SharedBoardData
 
   if (!profile) {
     notFound()
   }
+
+  // Todo lo que se pasa a un componente cliente viaja al navegador del visitante:
+  // enviar solo los campos que se muestran.
+  const publicTasks = (tasks || []).map(
+    ({ id, title, description, status, priority, start_date, due_date }) => ({
+      id, title, description, status, priority, start_date, due_date,
+    })
+  )
+  const publicTags = (tags || []).map(({ id, name, color }) => ({ id, name, color }))
 
   return (
     <div className={`min-h-screen theme-${profile.theme || 'midnight'} relative bg-[#0a0a0a]`}>
@@ -67,9 +77,8 @@ async function SharedBoardContent({ params }: { params: Promise<{ token: string 
         <div className="p-4 md:p-6 lg:p-8 flex-1 flex flex-col">
           <div className="max-w-[1400px] mx-auto w-full glass-panel p-6 md:p-8 flex-1">
             <SharedBoardClient 
-              profile={profile} 
-              tasks={tasks || []} 
-              tags={tags || []} 
+              tasks={publicTasks} 
+              tags={publicTags} 
               taskTags={task_tags || []} 
             />
           </div>
