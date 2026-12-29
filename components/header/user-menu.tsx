@@ -4,6 +4,8 @@ import { useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
 import { createClient } from "@/lib/supabase/client"
 import { LogOut, User } from "lucide-react"
+import { UserAvatar } from "@/components/user/user-avatar"
+import type { Avatar } from "@/lib/avatar"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -16,9 +18,10 @@ import {
 
 interface UserMenuProps {
   fullName: string
+  avatar: Avatar
 }
 
-export function UserMenu({ fullName }: UserMenuProps) {
+export function UserMenu({ fullName, avatar }: UserMenuProps) {
   const router = useRouter()
   const supabase = createClient()
   const [isLoading, setIsLoading] = useState(false)
@@ -27,15 +30,6 @@ export function UserMenu({ fullName }: UserMenuProps) {
   useEffect(() => {
     setMounted(true)
   }, [])
-
-  const getInitials = (name: string) => {
-    return name
-      .split(" ")
-      .map((n) => n[0])
-      .join("")
-      .toUpperCase()
-      .slice(0, 2)
-  }
 
   const handleSignOut = async () => {
     setIsLoading(true)
@@ -48,8 +42,8 @@ export function UserMenu({ fullName }: UserMenuProps) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button className="flex h-10 w-10 items-center justify-center rounded-full bg-primary text-primary-foreground font-semibold transition-transform hover:scale-110 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2">
-          {getInitials(fullName)}
+        <button aria-label="Menú de usuario" className="rounded-full transition-transform hover:scale-110 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2">
+          <UserAvatar avatar={avatar} name={fullName} />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">
@@ -61,7 +55,7 @@ export function UserMenu({ fullName }: UserMenuProps) {
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={() => router.push("/dashboard/perfil")}>
           <User className="mr-2 h-4 w-4" />
-          <span>Editar nombre</span>
+          <span>Editar perfil</span>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
 

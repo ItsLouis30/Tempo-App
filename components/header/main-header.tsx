@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server"
 import { redirect } from "next/navigation"
 import Link from "next/link"
 import { Bell } from "lucide-react"
+import { parseAvatar } from "@/lib/avatar"
 import { UserMenu } from "@/components/header/user-menu"
 import { MusicButton } from "@/components/music/music-button"
 import Image from "next/image" 
@@ -26,15 +27,15 @@ async function getHeaderData() {
     redirect("/auth/login")
   }
 
-  const { data: profile } = await supabase.from("profiles").select("full_name").eq("id", userId).single()
+  const { data: profile } = await supabase.from("profiles").select("full_name, avatar_url").eq("id", userId).single()
 
   const fullName = profile?.full_name || "Usuario"
   
-  return { fullName, userId }
+  return { fullName, avatar: parseAvatar(profile?.avatar_url), userId }
 }
 
 export async function MainHeader() {
-  const { fullName, userId } = await getHeaderData()
+  const { fullName, avatar, userId } = await getHeaderData()
 
   return (
     <header className="sticky top-0 z-50 w-full pt-4">
@@ -60,7 +61,7 @@ export async function MainHeader() {
           <ThemeSelector />
           <MusicButton />
           <NotificationsPanel userId={userId} />
-          <UserMenu fullName={fullName} />
+          <UserMenu fullName={fullName} avatar={avatar} />
         </div>
 
         {/* Right side - Mobile Menu */}
@@ -70,7 +71,7 @@ export async function MainHeader() {
             <MobileThemeSelector />
             <MusicButton />
             <MobileNotificationsPanel userId={userId} />
-            <UserMenu fullName={fullName} />
+            <UserMenu fullName={fullName} avatar={avatar} />
           </MobileMenu>
         </div>
       </div>
