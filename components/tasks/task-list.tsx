@@ -8,10 +8,15 @@ import { QuickNotesWidget } from "@/components/tasks/quick-notes-widget"
 import { DailyQuote } from "@/components/tasks/daily-quote"
 import { SortableTask, TaskDnd, TaskDragHandle, TaskDropZone } from "@/components/tasks/task-dnd"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
+import { TodayView } from "@/components/tasks/today-view"
+import { useTaskStatus } from "@/hooks/use-task-status"
+import { type TaskView, useTaskView } from "@/hooks/use-task-view"
+import { parseTaskDate } from "@/lib/parse-task-date"
+import { formatDue, toDateTimeLocalValue, toPeruISOString } from "@/lib/peru-time"
 import { planTaskMove } from "@/lib/task-order"
 
 import { useRef, useState } from "react"
-import { Plus, Calendar, ChevronDown, ChevronUp, X, Pencil, Pause, Timer, FileText, Clock, Search, Filter, LayoutGrid, List, SlidersHorizontal } from "lucide-react"
+import { Plus, Calendar, ChevronDown, ChevronUp, X, Pencil, Pause, Timer, FileText, Clock, Search, Filter, LayoutGrid, List, SlidersHorizontal, Sun, CalendarCheck } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -73,6 +78,12 @@ async function fetchUserTags(userId: string): Promise<Tag[]> {
 
 type TabType = "descripcion" | "fecha" | "etiquetas"
 
+const VIEW_OPTIONS: { id: TaskView; label: string; icon: typeof Sun }[] = [
+  { id: "today", label: "Hoy", icon: Sun },
+  { id: "kanban", label: "Kanban", icon: LayoutGrid },
+  { id: "list", label: "Lista", icon: List },
+]
+
 const EMPTY_TASK = { title: "", description: "", start_date: "", due_date: "", priority: 2 }
 
 export function TaskList({ userId, greeting, firstName }: TaskListProps) {
@@ -84,7 +95,7 @@ export function TaskList({ userId, greeting, firstName }: TaskListProps) {
 
   // New state for toolbar
   const [searchQuery, setSearchQuery] = useState("")
-  const [viewMode, setViewMode] = useState<"kanban" | "list">("kanban")
+  const [viewMode, setViewMode] = useTaskView()
   
   // Filter states
   const [isFilterOpen, setIsFilterOpen] = useState(false)
@@ -98,6 +109,8 @@ export function TaskList({ userId, greeting, firstName }: TaskListProps) {
   // Se intentó guardar sin nombre: se explica junto al campo
   const [titleMissing, setTitleMissing] = useState(false)
   const titleInputRef = useRef<HTMLInputElement>(null)
+  // Se pidió no usar la fecha que se detectó en el campo rápido
+  const [ignoreWrittenDate, setIgnoreWrittenDate] = useState(false)
   
   // Pomodoro Timer Modal states
   const [selectedTaskIdForPomodoro, setSelectedTaskIdForPomodoro] = useState<string | null>(null)
@@ -130,6 +143,7 @@ export function TaskList({ userId, greeting, firstName }: TaskListProps) {
   const [isDeleting, setIsDeleting] = useState(false)
 
   const { showToast } = useRadixToast()
+  const { toggleComplete } = useTaskStatus(userId)
 
   const { data: tasks = [], isLoading } = useSWR(
     `tasks-${userId}`,
@@ -195,6 +209,19 @@ export function TaskList({ userId, greeting, firstName }: TaskListProps) {
     }
   }
 
+  // Fecha escrita en el campo rápido: "entregar informe mañana 5pm"
+  const localNow = () => toDateTimeLocalValue(new Date())
+  const writtenDate =
+    !isAddingTask && !ignoreWrittenDate && newTask.title.trim()
+      ? parseTaskDate(newTask.title, localNow())
+      : null
+
+  const getQuickDraft = () => ({
+    ...newTask,
+    ...getDefaultDates(),
+    ...(writtenDate && { title: writtenDate.title, due_date: writtenDate.dueDate })
+  })
+
   const askForTitle = () => {
     setTitleMissing(true)
     titleInputRef.current?.focus()
@@ -202,7 +229,8 @@ export function TaskList({ userId, greeting, firstName }: TaskListProps) {
 
   // Pasa del campo rápido al formulario completo, con lo que ya se haya escrito
   const handleOpenDetails = () => {
-    setNewTask((prev) => ({ ...prev, ...getDefaultDates() }))
+    setNewTask(getQuickDraft())
+    setIgnoreWrittenDate(false)
     setTitleMissing(false)
     setIsAddingTask(true)
   }
@@ -216,16 +244,19 @@ export function TaskList({ userId, greeting, firstName }: TaskListProps) {
     }
 
     const isQuickAdd = !isAddingTask
-    const draft = isQuickAdd ? { ...newTask, ...getDefaultDates() } : newTask
+    const draft = isQuickAdd ? getQuickDraft() : newTask
 
     // El campo rápido se vacía ya, para poder escribir la siguiente mientras se guarda
-    if (isQuickAdd) setNewTask(EMPTY_TASK)
+    if (isQuickAdd) {
+      setNewTask(EMPTY_TASK)
+      setIgnoreWrittenDate(false)
+    }
 
     const handleError = (error: unknown) => {
       console.error("Error creating task:", error)
       showToast("Error ✖", "No se pudo crear la tarea. Inténtalo de nuevo.")
       // Devuelve el texto, salvo que ya se esté escribiendo otra tarea
-      if (isQuickAdd) setNewTask((prev) => (prev.title ? prev : { ...prev, title: draft.title }))
+      if (isQuickAdd) setNewTask((prev) => (prev.title ? prev : { ...prev, title: newTask.title }))
     }
 
     setIsSaving(true)
@@ -262,7 +293,12 @@ export function TaskList({ userId, greeting, firstName }: TaskListProps) {
         return
       }
 
-      showToast("Tarea creada ✔", `"${newTaskData.title}" fue agregada correctamente`)
+      showToast(
+        "Tarea creada ✔",
+        draft.due_date
+          ? `"${newTaskData.title}" vence ${formatDue(draft.due_date, localNow())}`
+          : `"${newTaskData.title}" fue agregada correctamente`
+      )
 
       if (!isQuickAdd) {
         if (selectedTags.length > 0) {
@@ -343,20 +379,6 @@ export function TaskList({ userId, greeting, firstName }: TaskListProps) {
 
   const handleRemoveEditTag = (tagId: string) => {
     setEditSelectedTags(editSelectedTags.filter((t) => t.id !== tagId))
-  }
-
-  const handleToggleComplete = async (taskId: string, currentStatus: string) => {
-    const newStatus = currentStatus === "done" ? "pending" : "done"
-    const { error } = await supabase
-      .from("tasks")
-      .update({ status: newStatus, progress: newStatus === "done" ? 100 : 0 })
-      .eq("id", taskId)
-
-    if (error) {
-      console.error("Error updating task:", error)
-      return
-    }
-    mutate(`tasks-${userId}`)
   }
 
   const handleCancel = () => {
@@ -532,39 +554,6 @@ export function TaskList({ userId, greeting, firstName }: TaskListProps) {
       timeZone: "America/Lima"
     }
     return date.toLocaleString("es-PE", options)
-  }
-
-  // Helper to convert datetime-local value to ISO string preserving Peru timezone
-  const toPeruISOString = (localDateTimeValue: string): string => {
-    if (!localDateTimeValue) return ""
-    // The datetime-local input gives us a value like "2024-01-15T14:30"
-    // We interpret this as Peru time (UTC-5) by explicitly adding the offset
-    // This tells JavaScript that this time is in UTC-5
-    const dateWithPeruOffset = new Date(`${localDateTimeValue}:00-05:00`)
-    return dateWithPeruOffset.toISOString()
-  }
-
-  // Helper to convert ISO string from DB to datetime-local format in Peru timezone
-  const toDateTimeLocalValue = (isoString: string | null): string => {
-    if (!isoString) return ""
-    const date = new Date(isoString)
-    // Format as datetime-local expects: YYYY-MM-DDTHH:MM in Peru timezone
-    const peruFormatter = new Intl.DateTimeFormat("sv-SE", {
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-      timeZone: "America/Lima"
-    })
-    const parts = peruFormatter.formatToParts(date)
-    const year = parts.find(p => p.type === "year")?.value
-    const month = parts.find(p => p.type === "month")?.value
-    const day = parts.find(p => p.type === "day")?.value
-    const hour = parts.find(p => p.type === "hour")?.value
-    const minute = parts.find(p => p.type === "minute")?.value
-    return `${year}-${month}-${day}T${hour}:${minute}`
   }
 
   const getPriorityLabel = (priority: number) => {
@@ -839,6 +828,7 @@ export function TaskList({ userId, greeting, firstName }: TaskListProps) {
               value={newTask.title}
               onChange={(e) => {
                 setTitleMissing(false)
+                if (!e.target.value) setIgnoreWrittenDate(false)
                 setNewTask({ ...newTask, title: e.target.value })
               }}
               className="min-w-0 flex-1 bg-transparent px-2 sm:px-3 py-2 text-base md:text-lg text-white placeholder:text-white/60 focus:outline-none"
@@ -864,9 +854,26 @@ export function TaskList({ userId, greeting, firstName }: TaskListProps) {
           <div className="mt-2 px-3">
             {titleMissing ? (
               <TitleError id="quick-task-error" />
+            ) : writtenDate ? (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                <p id="quick-task-hint" role="status" className="flex items-center gap-1.5 text-green-300">
+                  <CalendarCheck className="h-4 w-4 shrink-0" />
+                  Vence {formatDue(writtenDate.dueDate, localNow())}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIgnoreWrittenDate(true)
+                    titleInputRef.current?.focus()
+                  }}
+                  className="text-xs text-white/60 underline underline-offset-2 transition-colors hover:text-white"
+                >
+                  No es una fecha
+                </button>
+              </div>
             ) : (
               <p id="quick-task-hint" className="text-xs text-white/60">
-                Vencerá en 3 días. En Detalles puedes cambiar la fecha y añadir descripción o etiquetas.
+                Vencerá en 3 días, o escribe la fecha: «informe mañana 5pm», «pagar luz el viernes».
               </p>
             )}
           </div>
@@ -976,28 +983,20 @@ export function TaskList({ userId, greeting, firstName }: TaskListProps) {
 
         {/* Right: View Selector */}
         <div className="flex items-center gap-1 bg-white/[0.04] border border-white/10 rounded-full p-1 shadow-sm">
-          <button
-            onClick={() => setViewMode("kanban")}
-            className={`flex items-center gap-2 px-4 py-1.5 rounded-full text-sm font-medium transition-all ${
-              viewMode === "kanban" 
-                ? "bg-white text-black shadow-sm" 
-                : "text-white/70 hover:text-white"
-            }`}
-          >
-            <LayoutGrid className="w-4 h-4" />
-            Kanban
-          </button>
-          <button
-            onClick={() => setViewMode("list")}
-            className={`flex items-center gap-2 px-4 py-1.5 rounded-full text-sm font-medium transition-all ${
-              viewMode === "list" 
-                ? "bg-white text-black shadow-sm" 
-                : "text-white/70 hover:text-white"
-            }`}
-          >
-            <List className="w-4 h-4" />
-            Lista
-          </button>
+          {VIEW_OPTIONS.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={viewMode === id}
+              onClick={() => setViewMode(id)}
+              className={`flex flex-1 items-center justify-center gap-2 px-4 py-1.5 rounded-full text-sm font-medium transition-all ${
+                viewMode === id ? "bg-white text-black shadow-sm" : "text-white/70 hover:text-white"
+              }`}
+            >
+              <Icon className="w-4 h-4" />
+              {label}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -1027,6 +1026,14 @@ export function TaskList({ userId, greeting, firstName }: TaskListProps) {
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-6">
             <div className="lg:col-span-2">
+              {viewMode === "today" ? (
+                <TodayView
+                  tasks={processedTasks}
+                  onToggle={toggleComplete}
+                  onEdit={handleStartEdit}
+                  onDelete={setTaskToDelete}
+                />
+              ) : (
               <TaskDnd
                 key={viewMode}
                 groups={taskGroups}
@@ -1041,7 +1048,7 @@ export function TaskList({ userId, greeting, firstName }: TaskListProps) {
                   <TaskDragHandle title={task.title} />
                   <Checkbox
                     checked={task.status === "done"}
-                    onCheckedChange={() => handleToggleComplete(task.id, task.status)}
+                    onCheckedChange={() => toggleComplete(task)}
                     className="h-5 w-5 rounded border-2 border-white/20 data-[state=checked]:bg-[#FCEE8E] data-[state=checked]:border-[#FCEE8E] data-[state=checked]:text-black"
                   />
                   <div className="flex-1 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-6">
@@ -1118,7 +1125,7 @@ export function TaskList({ userId, greeting, firstName }: TaskListProps) {
                       <div className="flex items-start gap-3 mb-3">
                         <Checkbox
                           checked={task.status === "done"}
-                          onCheckedChange={() => handleToggleComplete(task.id, task.status)}
+                          onCheckedChange={() => toggleComplete(task)}
                           className="h-5 w-5 rounded border-2 border-white/20 data-[state=checked]:bg-[#FCEE8E] data-[state=checked]:border-[#FCEE8E] data-[state=checked]:text-black mt-0.5"
                         />
                         <div className="flex-1">
@@ -1222,6 +1229,7 @@ export function TaskList({ userId, greeting, firstName }: TaskListProps) {
               </div>
             )}
               </TaskDnd>
+              )}
             </div>
             
             {/* Productivity Widget and Extras as 3rd Column */}
