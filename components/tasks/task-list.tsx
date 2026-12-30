@@ -14,7 +14,7 @@ import { SubtaskList, SubtaskToggle } from "@/components/tasks/subtasks"
 import { TagForm } from "@/components/tasks/tag-form"
 import { TagManager } from "@/components/tasks/tag-manager"
 import { TodayView } from "@/components/tasks/today-view"
-import { useSubtasks } from "@/hooks/use-subtasks"
+import { createSubtask, useSubtasks } from "@/hooks/use-subtasks"
 import { type TagValues, useTags } from "@/hooks/use-tags"
 import { useTaskStatus } from "@/hooks/use-task-status"
 import { type TaskView, useTaskView } from "@/hooks/use-task-view"
@@ -61,7 +61,14 @@ async function fetchTasks(userId: string): Promise<Task[]> {
   return data
 }
 
-type TabType = "descripcion" | "fecha" | "etiquetas"
+type TabType = "descripcion" | "subtareas" | "fecha" | "etiquetas"
+
+const FORM_TABS: { id: TabType; label: string }[] = [
+  { id: "descripcion", label: "Descripción" },
+  { id: "subtareas", label: "Subtareas" },
+  { id: "fecha", label: "Fecha" },
+  { id: "etiquetas", label: "Etiquetas" },
+]
 
 const VIEW_OPTIONS: { id: TaskView; label: string; icon: typeof Sun }[] = [
   { id: "today", label: "Hoy", icon: Sun },
@@ -90,6 +97,10 @@ export function TaskList({ userId }: TaskListProps) {
   
   const [newTask, setNewTask] = useState(EMPTY_TASK)
   const [selectedTags, setSelectedTags] = useState<Tag[]>([])
+  // Subtareas de la tarea nueva: se guardan cuando la tarea ya existe
+  const [newSubtasks, setNewSubtasks] = useState<Subtask[]>([])
+  // Subtarea a medio escribir en el formulario: al guardar la tarea también cuenta
+  const [subtaskDraft, setSubtaskDraft] = useState("")
   const [isSaving, setIsSaving] = useState(false)
   // Se intentó guardar sin nombre: se explica junto al campo
   const [titleMissing, setTitleMissing] = useState(false)
@@ -131,7 +142,7 @@ export function TaskList({ userId }: TaskListProps) {
   const tasks = loadedTasks ?? []
 
   const { toggleComplete, celebrate, justCompletedId } = useTaskStatus(userId, tasks)
-  const { isReady: hasSubtasks, getSubtasks, addSubtask, updateSubtask, removeSubtask } = useSubtasks(userId)
+  const { isReady: hasSubtasks, getSubtasks, addSubtask, addDraftSubtasks, updateSubtask, removeSubtask } = useSubtasks(userId)
 
   const { tags: userTags, createTag } = useTags(userId)
 
@@ -294,6 +305,12 @@ export function TaskList({ userId }: TaskListProps) {
           }
         }
 
+        const lastTitle = subtaskDraft.trim()
+        addDraftSubtasks(
+          newTaskData.id,
+          lastTitle ? [...newSubtasks, createSubtask("", lastTitle, newSubtasks)] : newSubtasks
+        )
+
         handleCancel()
       }
 
@@ -359,6 +376,8 @@ export function TaskList({ userId }: TaskListProps) {
     setNewTask(EMPTY_TASK)
     setTitleMissing(false)
     setSelectedTags([])
+    setNewSubtasks([])
+    setSubtaskDraft("")
     setActiveTab("descripcion")
     setIsAddingTask(false)
   }
@@ -376,6 +395,7 @@ export function TaskList({ userId }: TaskListProps) {
       recurrence: task.recurrence ?? ""
     })
     setEditSelectedTags(task.tags || [])
+    setSubtaskDraft("")
     setEditActiveTab("descripcion")
   }
 
@@ -384,6 +404,7 @@ export function TaskList({ userId }: TaskListProps) {
     setEditingTaskId(null)
     setEditTask(EMPTY_TASK)
     setEditSelectedTags([])
+    setSubtaskDraft("")
     setEditActiveTab("descripcion")
   }
 
@@ -432,6 +453,8 @@ export function TaskList({ userId }: TaskListProps) {
           .from("task_tags")
           .insert(tagRelations)
       }
+
+      if (subtaskDraft.trim()) addSubtask(editingTaskId, subtaskDraft.trim())
 
       handleCancelEdit()
       mutate(`tasks-${userId}`)
@@ -550,6 +573,41 @@ export function TaskList({ userId }: TaskListProps) {
       />
     )
 
+  // En el formulario. Las de una tarea que ya existe se guardan al momento, como en el tablero
+  const renderFormSubtasks = () => {
+    const editedTask = tasks.find((task) => task.id === editingTaskId)
+    const shared = { draft: subtaskDraft, onDraftChange: setSubtaskDraft }
+
+    if (editedTask) {
+      return (
+        <SubtaskList
+          {...shared}
+          taskTitle={editedTask.title}
+          subtasks={getSubtasks(editedTask.id)}
+          onAdd={(title) => addSubtask(editedTask.id, title)}
+          onToggle={(subtask) => handleToggleSubtask(editedTask, subtask)}
+          onRename={(subtask, title) => updateSubtask(subtask, { title })}
+          onRemove={removeSubtask}
+        />
+      )
+    }
+
+    const change = (id: string, values: Partial<Subtask>) =>
+      setNewSubtasks((current) => current.map((item) => (item.id === id ? { ...item, ...values } : item)))
+
+    return (
+      <SubtaskList
+        {...shared}
+        taskTitle={newTask.title || "la tarea nueva"}
+        subtasks={newSubtasks}
+        onAdd={(title) => setNewSubtasks((current) => [...current, createSubtask("", title, current)])}
+        onToggle={({ id, done }) => change(id, { done: !done })}
+        onRename={({ id }, title) => change(id, { title })}
+        onRemove={({ id }) => setNewSubtasks((current) => current.filter((item) => item.id !== id))}
+      />
+    )
+  }
+
   const filteredTags = userTags.filter((tag) =>
     tag.name.toLowerCase().includes(tagSearchQuery.toLowerCase())
   )
@@ -618,6 +676,7 @@ export function TaskList({ userId }: TaskListProps) {
             const handleSave = isEdit ? handleSaveEdit : handleSaveTask;
             const handleCancelForm = isEdit ? handleCancelEdit : handleCancel;
             const setShowTag = isEdit ? setShowEditTagModal : setShowTagModal;
+            const subtaskCount = editingTaskId !== null ? getSubtasks(editingTaskId).length : newSubtasks.length;
             const formTitle = isEdit ? "Editar tarea" : "Nueva tarea";
 
             return (
@@ -668,6 +727,15 @@ export function TaskList({ userId }: TaskListProps) {
                           onChange={(e) => setCurrentTask({ ...currentTask, description: e.target.value })}
                           className="w-full bg-white/5 border border-white/10 rounded-lg p-3 text-sm text-white placeholder:text-white/40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/30 min-h-[100px] resize-none"
                         />
+                      </div>
+                    )}
+
+                    {activeTabState === "subtareas" && (
+                      <div className="space-y-2">
+                        <p className="text-sm text-white/70">
+                          {isEdit ? "Subtareas (se guardan al momento)" : "Subtareas (opcional)"}
+                        </p>
+                        <div className="rounded-lg border border-white/10 bg-white/5 px-3 py-2">{renderFormSubtasks()}</div>
                       </div>
                     )}
 
@@ -769,40 +837,23 @@ export function TaskList({ userId }: TaskListProps) {
                   </div>
 
                   {/* Tabs */}
-                  <div className="flex flex-row md:flex-col gap-2 w-full md:w-auto md:min-w-[130px] overflow-x-auto pb-2 md:pb-0">
-                    <button
-                      type="button"
-                      onClick={() => setActiveTabState("descripcion")}
-                      className={`whitespace-nowrap text-left px-4 py-2 rounded text-sm transition-colors ${
-                        activeTabState === "descripcion"
-                          ? "bg-white/20 text-white font-medium"
-                          : "bg-transparent text-white/50 hover:bg-white/10"
-                      }`}
-                    >
-                      Descripción
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTabState("fecha")}
-                      className={`whitespace-nowrap text-left px-4 py-2 rounded text-sm transition-colors ${
-                        activeTabState === "fecha"
-                          ? "bg-white/20 text-white font-medium"
-                          : "bg-transparent text-white/50 hover:bg-white/10"
-                      }`}
-                    >
-                      Fecha
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTabState("etiquetas")}
-                      className={`whitespace-nowrap text-left px-4 py-2 rounded text-sm transition-colors ${
-                        activeTabState === "etiquetas"
-                          ? "bg-white/20 text-white font-medium"
-                          : "bg-transparent text-white/50 hover:bg-white/10"
-                      }`}
-                    >
-                      Etiquetas
-                    </button>
+                  <div className="grid w-full grid-cols-2 gap-2 md:flex md:w-auto md:min-w-[130px] md:flex-col">
+                    {FORM_TABS.filter(({ id }) => id !== "subtareas" || hasSubtasks).map(({ id, label }) => (
+                      <button
+                        key={id}
+                        type="button"
+                        aria-pressed={activeTabState === id}
+                        onClick={() => setActiveTabState(id)}
+                        className={`whitespace-nowrap rounded px-4 py-2 text-left text-sm transition-colors ${
+                          activeTabState === id
+                            ? "bg-white/20 text-white font-medium"
+                            : "bg-transparent text-white/50 hover:bg-white/10"
+                        }`}
+                      >
+                        {label}
+                        {id === "subtareas" && subtaskCount > 0 && ` (${subtaskCount})`}
+                      </button>
+                    ))}
                   </div>
                 </div>
 

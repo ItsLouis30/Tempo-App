@@ -44,13 +44,17 @@ interface SubtaskListProps {
   onToggle: (subtask: Subtask) => void
   onRename: (subtask: Subtask, title: string) => void
   onRemove: (subtask: Subtask) => void
+  /** Texto aún sin añadir, si quien la usa necesita conservarlo. */
+  draft?: string
+  onDraftChange?: (draft: string) => void
 }
 
-export function SubtaskList({ taskTitle, subtasks, onAdd, onToggle, onRename, onRemove }: SubtaskListProps) {
-  const [newTitle, setNewTitle] = useState("")
+export function SubtaskList({ taskTitle, subtasks, onAdd, onToggle, onRename, onRemove, draft, onDraftChange }: SubtaskListProps) {
+  const [ownDraft, setOwnDraft] = useState("")
+  const newTitle = draft ?? ownDraft
+  const setNewTitle = onDraftChange ?? setOwnDraft
 
-  const handleSubmit = (event: React.FormEvent) => {
-    event.preventDefault()
+  const handleAdd = () => {
     const title = newTitle.trim()
     if (!title) return
     onAdd(title)
@@ -78,11 +82,17 @@ export function SubtaskList({ taskTitle, subtasks, onAdd, onToggle, onRename, on
         </ul>
       )}
 
-      <form onSubmit={handleSubmit} className="flex items-center gap-2.5 py-1">
+      {/* No es un <form>: también se usa dentro del formulario de la tarea */}
+      <div className="flex items-center gap-2.5 py-1">
         <Plus className="h-[18px] w-[18px] shrink-0 text-white/40" aria-hidden="true" />
         <input
           value={newTitle}
           onChange={(event) => setNewTitle(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || event.nativeEvent.isComposing) return
+            event.preventDefault()
+            handleAdd()
+          }}
           // Si aún no hay ninguna, se abrió para escribir la primera
           autoFocus={subtasks.length === 0}
           maxLength={MAX_LENGTH}
@@ -92,11 +102,11 @@ export function SubtaskList({ taskTitle, subtasks, onAdd, onToggle, onRename, on
           className="min-w-0 flex-1 bg-transparent py-1 text-sm text-white placeholder:text-white/50 focus:outline-none"
         />
         {newTitle.trim() && (
-          <button type="submit" className="shrink-0 rounded-md bg-white/10 px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-white/20">
+          <button type="button" onClick={handleAdd} className="shrink-0 rounded-md bg-white/10 px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-white/20">
             Añadir
           </button>
         )}
-      </form>
+      </div>
     </div>
   )
 }
@@ -144,7 +154,10 @@ function SubtaskItem({ subtask, onToggle, onRename, onRemove }: SubtaskItemProps
           onChange={(event) => setDraft(event.target.value)}
           onBlur={finishEditing}
           onKeyDown={(event) => {
-            if (event.key === "Enter") finishEditing()
+            if (event.key === "Enter") {
+              event.preventDefault() // no debe guardar también la tarea
+              finishEditing()
+            }
             if (event.key === "Escape") setDraft(null)
           }}
           autoFocus

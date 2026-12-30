@@ -10,6 +10,11 @@ type SaveResult = PromiseLike<{ error: unknown }>
 const COLUMNS = "id, task_id, title, done, position"
 const NO_SUBTASKS: Subtask[] = []
 
+/** Una subtarea nueva, al final de las que ya hay. */
+export function createSubtask(taskId: string, title: string, existing: Subtask[]): Subtask {
+  return { id: crypto.randomUUID(), task_id: taskId, title, done: false, position: (existing.at(-1)?.position ?? 0) + 1 }
+}
+
 async function fetchSubtasks(userId: string): Promise<Subtask[]> {
   // Supabase devuelve 1000 filas como máximo: así llegan siempre las más nuevas
   const { data, error } = await createClient()
@@ -65,17 +70,21 @@ export function useSubtasks(userId: string) {
   }
 
   const getTable = () => createClient().from("subtasks")
-  const insert = (subtask: Subtask) => {
-    show((subtasks) => [...subtasks, subtask])
+  const insert = (added: Subtask[]) => {
+    const ids = new Set(added.map(({ id }) => id))
+    show((subtasks) => [...subtasks, ...added])
     save(
-      () => getTable().insert(subtask),
-      () => show((subtasks) => subtasks.filter(({ id }) => id !== subtask.id))
+      () => getTable().insert(added),
+      () => show((subtasks) => subtasks.filter(({ id }) => !ids.has(id)))
     )
   }
 
-  const addSubtask = (taskId: string, title: string) => {
-    const last = byTask.get(taskId)?.at(-1)
-    insert({ id: crypto.randomUUID(), task_id: taskId, title, done: false, position: (last?.position ?? 0) + 1 })
+  const addSubtask = (taskId: string, title: string) =>
+    insert([createSubtask(taskId, title, byTask.get(taskId) ?? NO_SUBTASKS)])
+
+  /** Guarda las que se escribieron antes de crear la tarea. */
+  const addDraftSubtasks = (taskId: string, drafts: Subtask[]) => {
+    if (drafts.length > 0) insert(drafts.map((draft) => ({ ...draft, task_id: taskId })))
   }
 
   const updateSubtask = (subtask: Subtask, change: SubtaskChange) => {
@@ -96,7 +105,7 @@ export function useSubtasks(userId: string) {
       () => show((subtasks) => [...subtasks, subtask])
     )
     showToast("Subtarea eliminada", subtask.title, {
-      action: { label: "Deshacer", onClick: () => insert(subtask) },
+      action: { label: "Deshacer", onClick: () => insert([subtask]) },
     })
   }
 
@@ -105,6 +114,7 @@ export function useSubtasks(userId: string) {
     isReady: data !== undefined,
     getSubtasks: (taskId: string) => byTask.get(taskId) ?? NO_SUBTASKS,
     addSubtask,
+    addDraftSubtasks,
     updateSubtask,
     removeSubtask,
   }
