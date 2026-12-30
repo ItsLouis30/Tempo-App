@@ -269,7 +269,7 @@ export default function Home() {
                   {featuresData.map((feature, i) => (
                     <div 
                       key={i} 
-                      className={`group absolute left-0 right-0 flex flex-col justify-center transition-all duration-[800ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                      className={`group absolute left-0 right-0 flex flex-col justify-center transition-all ${
                         activeSlide === i 
                           ? 'opacity-100 translate-y-0 pointer-events-auto' 
                           : (i < activeSlide 
@@ -301,7 +301,7 @@ export default function Home() {
                   {featuresData.map((feature, i) => (
                     <div 
                       key={i} 
-                      className={`absolute inset-0 flex flex-col justify-center transition-all duration-[1000ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                      className={`absolute inset-0 flex flex-col justify-center transition-all ${
                         activeSlide === i 
                           ? 'opacity-100 scale-100 rotate-0 pointer-events-auto' 
                           : (i < activeSlide 

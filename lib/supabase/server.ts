@@ -1,4 +1,5 @@
 import { createServerClient } from "@supabase/ssr";
+import { io } from "next/cache";
 import { cookies } from "next/headers";
 
 /**
@@ -8,6 +9,10 @@ import { cookies } from "next/headers";
  */
 export async function createClient() {
   const cookieStore = await cookies();
+
+  // Supabase mira la hora para saber si la sesión sigue vigente. Con partialPrefetching,
+  // Next necesita saber que desde aquí todo depende de cada visita.
+  await io();
 
   return createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
