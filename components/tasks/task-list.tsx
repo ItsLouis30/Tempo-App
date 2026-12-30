@@ -9,6 +9,7 @@ import { DailyQuote } from "@/components/tasks/daily-quote"
 import { SortableTask, TaskDnd, TaskDragHandle, TaskDropZone } from "@/components/tasks/task-dnd"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { RecurrenceLabel } from "@/components/tasks/recurrence-label"
+import { RecurringTasks } from "@/components/tasks/recurring-tasks"
 import { SubtaskList, SubtaskToggle } from "@/components/tasks/subtasks"
 import { TagForm } from "@/components/tasks/tag-form"
 import { TagManager } from "@/components/tasks/tag-manager"
@@ -24,7 +25,7 @@ import { planTaskMove } from "@/lib/task-order"
 
 import { useRef, useState } from "react"
 import { createPortal } from "react-dom"
-import { Plus, Calendar, ChevronDown, ChevronUp, X, Pencil, Pause, Timer, FileText, Clock, Search, Filter, LayoutGrid, List, SlidersHorizontal, Sun, CalendarCheck } from "lucide-react"
+import { Plus, Calendar, ChevronDown, ChevronUp, X, Pencil, Pause, Timer, FileText, Clock, Search, Filter, LayoutGrid, List, Repeat, SlidersHorizontal, Sun, CalendarCheck } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -105,6 +106,7 @@ export function TaskList({ userId }: TaskListProps) {
   const [showNewTagModal, setShowNewTagModal] = useState(false)
   const [tagSearchQuery, setTagSearchQuery] = useState("")
   const [isTagManagerOpen, setIsTagManagerOpen] = useState(false)
+  const [isRecurringOpen, setIsRecurringOpen] = useState(false)
 
   // Tarea con la lista de subtareas abierta
   const [openSubtasksId, setOpenSubtasksId] = useState<string | null>(null)
@@ -451,6 +453,7 @@ export function TaskList({ userId }: TaskListProps) {
 
     if (error) {
       console.error("Error deleting task:", error)
+      setIsRecurringOpen(false) // taparía el aviso
       showToast("Error ✖", "No se pudo eliminar la tarea.")
       return
     }
@@ -1011,6 +1014,15 @@ export function TaskList({ userId }: TaskListProps) {
                     <p className="text-xs text-white/50">Aún no tienes etiquetas.</p>
                   )}
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => setIsRecurringOpen(true)}
+                  className="mt-4 flex w-full items-center gap-2 border-t border-white/10 pt-3 text-sm text-white/70 transition-colors hover:text-white"
+                >
+                  <Repeat className="h-4 w-4" />
+                  Tareas que se repiten
+                </button>
               </div>
             )}
           </div>
@@ -1377,6 +1389,18 @@ export function TaskList({ userId }: TaskListProps) {
         onDeleted={handleTagDeleted}
       />
 
+      <RecurringTasks
+        userId={userId}
+        tasks={loadedTasks}
+        open={isRecurringOpen}
+        onClose={() => setIsRecurringOpen(false)}
+        onChanged={(taskId, recurrence) => {
+          // Si justo se está editando, que al guardar no vuelva la repetición anterior
+          if (taskId === editingTaskId) setEditTask((current) => ({ ...current, recurrence: recurrence ?? "" }))
+        }}
+        onDelete={setTaskToDelete}
+      />
+
       {selectedTaskIdForNotes && (
         <TaskNotesModal
           taskId={selectedTaskIdForNotes}
@@ -1392,7 +1416,12 @@ export function TaskList({ userId }: TaskListProps) {
       <ConfirmDialog
         open={taskToDelete !== null}
         title={`¿Eliminar "${taskToDelete?.title ?? ""}"?`}
-        description="También se borrarán sus subtareas, notas y recordatorios. Esta acción no se puede deshacer."
+        description={`${
+          // Si ya está completada, la siguiente existe y se sigue repitiendo
+          taskToDelete?.recurrence && taskToDelete.status !== "done"
+            ? `Se repite ${describeRecurrence(taskToDelete.recurrence, toDateTimeLocalValue(taskToDelete.due_date))}: también dejará de repetirse. `
+            : ""
+        }Se borrarán sus subtareas, notas y recordatorios. Esta acción no se puede deshacer.`}
         confirmLabel="Eliminar"
         isLoading={isDeleting}
         onConfirm={handleDeleteTask}

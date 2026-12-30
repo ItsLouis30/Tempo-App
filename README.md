@@ -156,7 +156,7 @@ Si no escribes ninguna, vence en 3 días. Con **Detalles** puedes elegir a mano 
 
 ### Repetirlas
 
-Una tarea puede repetirse cada día, de lunes a viernes, cada semana, cada mes o cada año. Cuando la completas, aparece la siguiente con su nueva fecha.
+Una tarea puede repetirse cada día, de lunes a viernes, cada semana, cada mes o cada año. Cuando la completas, aparece la siguiente con su nueva fecha. En **Filtrar → Tareas que se repiten** las ves todas y puedes cambiar cada cuánto se repiten, pararlas o eliminarlas.
 
 ### Calendario y recordatorios
 

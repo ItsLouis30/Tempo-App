@@ -1,9 +1,10 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
-import { Pencil, Plus, Trash2, X } from "lucide-react"
+import { useState } from "react"
+import { Pencil, Plus, Trash2 } from "lucide-react"
 import { TagForm } from "@/components/tasks/tag-form"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
+import { PanelDialog } from "@/components/ui/panel-dialog"
 import { useTags } from "@/hooks/use-tags"
 import type { Tag, Task } from "@/types"
 
@@ -17,37 +18,15 @@ interface TagManagerProps {
   onDeleted: (tagId: string) => void
 }
 
-/** Usa <dialog> nativo, como ConfirmDialog, para quedar por encima de las demás ventanas. */
 export function TagManager({ open, onClose, ...props }: TagManagerProps) {
-  const ref = useRef<HTMLDialogElement>(null)
-
-  useEffect(() => {
-    const dialog = ref.current
-    if (!dialog) return
-    if (open && !dialog.open) dialog.showModal()
-    if (!open && dialog.open) dialog.close()
-  }, [open])
-
   return (
-    <dialog
-      ref={ref}
-      aria-labelledby="tag-manager-title"
-      onClose={(event) => {
-        if (event.target === event.currentTarget) onClose()
-      }}
-      onClick={(event) => {
-        // El propio <dialog> solo recibe el clic si es fuera del contenido
-        if (event.target === event.currentTarget) onClose()
-      }}
-      className="!m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border border-white/10 bg-[#1C1C1E] p-0 text-white shadow-2xl backdrop:bg-black/60 backdrop:backdrop-blur-sm"
-    >
-      {/* Se monta al abrir, para no conservar una edición a medias */}
-      {open && <TagManagerContent onClose={onClose} {...props} />}
-    </dialog>
+    <PanelDialog open={open} title="Administrar etiquetas" onClose={onClose}>
+      <TagManagerContent {...props} />
+    </PanelDialog>
   )
 }
 
-function TagManagerContent({ userId, tasks, onClose, onUpdated, onDeleted }: Omit<TagManagerProps, "open">) {
+function TagManagerContent({ userId, tasks, onUpdated, onDeleted }: Omit<TagManagerProps, "open" | "onClose">) {
   const { tags, isReady, hasError, createTag, updateTag, deleteTag } = useTags(userId)
   // "new" para crear, el id de la etiqueta que se edita, o null
   const [editing, setEditing] = useState<string | null>(null)
@@ -74,21 +53,7 @@ function TagManagerContent({ userId, tasks, onClose, onUpdated, onDeleted }: Omi
   }
 
   return (
-    <div className="flex max-h-[80dvh] flex-col gap-4 p-5">
-      <div className="flex items-center justify-between gap-3">
-        <h3 id="tag-manager-title" className="text-lg font-semibold">
-          Administrar etiquetas
-        </h3>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Cerrar"
-          className="rounded-md p-1.5 text-white/60 transition-colors hover:bg-white/10 hover:text-white"
-        >
-          <X className="h-5 w-5" />
-        </button>
-      </div>
-
+    <>
       {deleteError && (
         <p role="alert" className="text-sm text-red-400">
           {deleteError}
@@ -170,7 +135,7 @@ function TagManagerContent({ userId, tasks, onClose, onUpdated, onDeleted }: Omi
         onConfirm={handleDelete}
         onCancel={() => setTagToDelete(null)}
       />
-    </div>
+    </>
   )
 }
 
