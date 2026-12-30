@@ -1,31 +1,28 @@
 import { MetadataRoute } from 'next';
+import { SITE_URL } from '@/lib/site-url';
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const baseUrl = process.env.VERCEL_URL 
-    ? `https://${process.env.VERCEL_URL}` 
-    : 'http://localhost:3000';
-
   return [
     {
-      url: `${baseUrl}`,
+      url: `${SITE_URL}`,
       lastModified: new Date(),
       changeFrequency: 'weekly',
       priority: 1,
     },
     {
-      url: `${baseUrl}/auth/login`,
+      url: `${SITE_URL}/auth/login`,
       lastModified: new Date(),
       changeFrequency: 'monthly',
       priority: 0.8,
     },
     {
-      url: `${baseUrl}/auth/sign-up`,
+      url: `${SITE_URL}/auth/sign-up`,
       lastModified: new Date(),
       changeFrequency: 'monthly',
       priority: 0.8,
     },
     {
-      url: `${baseUrl}/auth/forgot-password`,
+      url: `${SITE_URL}/auth/forgot-password`,
       lastModified: new Date(),
       changeFrequency: 'yearly',
       priority: 0.5,

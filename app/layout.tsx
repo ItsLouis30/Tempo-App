@@ -1,35 +1,34 @@
 import type { Metadata } from "next";
 import { Geist } from "next/font/google";
 import { ThemeProvider } from "next-themes";
+import { SITE_URL } from "@/lib/site-url";
 import "./globals.css";
 
-const defaultUrl = process.env.VERCEL_URL
-  ? `https://${process.env.VERCEL_URL}`
-  : "http://localhost:3000";
-
 export const metadata: Metadata = {
-  metadataBase: new URL(defaultUrl),
+  metadataBase: new URL(SITE_URL),
   title: {
     default: "Tempo - Organizador de Tareas y Productividad",
     template: "%s | Tempo"
   },
-  description: "Tempo combina gestión de proyectos, técnica Pomodoro, calendario y controles de entorno (Spotify y sonidos ambientales) en una sola interfaz diseñada para el enfoque profundo.",
+  description: "Organizador de tareas que entiende las fechas que escribes. Con vista de hoy, subtareas, tareas repetitivas, calendario, Pomodoro y música para concentrarte.",
   keywords: ["productividad", "organizador", "tareas", "pomodoro", "calendario", "todo list", "gestión de tiempo", "focus", "estudio"],
   authors: [{ name: "ItsLouis30", url: "https://github.com/ItsLouis30" }],
   creator: "ItsLouis30",
   openGraph: {
     type: "website",
     locale: "es_ES",
-    url: defaultUrl,
+    url: SITE_URL,
     title: "Tempo - Organizador de Tareas y Productividad",
-    description: "Un entorno unificado para gestionar tareas, controlar tiempos y organizar tu día con enfoque profundo.",
+    description: "Escribe tus tareas como las piensas. Tempo entiende la fecha y te muestra qué toca hoy.",
     siteName: "Tempo",
+    images: ["/screenshots/dashboard-hoy.png"],
   },
   twitter: {
     card: "summary_large_image",
     title: "Tempo - Organizador de Tareas y Productividad",
-    description: "Un entorno unificado para gestionar tareas, controlar tiempos y organizar tu día con enfoque profundo.",
+    description: "Escribe tus tareas como las piensas. Tempo entiende la fecha y te muestra qué toca hoy.",
     creator: "@ItsLouis30",
+    images: ["/screenshots/dashboard-hoy.png"],
   },
   robots: {
     index: true,
@@ -56,7 +55,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="es" suppressHydrationWarning>
       <body className={`${geistSans.className} antialiased`}>
         <ThemeProvider
           attribute="class"

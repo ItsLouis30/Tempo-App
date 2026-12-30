@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Github, ArrowRight, CheckCircle2, Timer, Music } from "lucide-react";
@@ -8,7 +9,7 @@ import { gsap } from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { SmoothScroll } from "@/components/smooth-scroll";
 import { TempoIntro } from "@/components/landing/tempo-intro";
-import { motion } from "framer-motion";
+import { WhatsNew } from "@/components/landing/whats-new";
 
 function ScrollReveal({ children, className = "" }: { children: React.ReactNode, className?: string }) {
   const [isVisible, setIsVisible] = useState(false);
@@ -43,12 +44,19 @@ const navItems = [
   { id: 'hero', label: 'Inicio' },
   { id: 'tareas', label: 'Gestión de tareas y Calendario' },
   { id: 'pomodoro', label: 'Pomodoro' },
-  { id: 'musica', label: 'Entorno inmersivo' },
-  { id: 'temas', label: 'Personalización y Tableros' }
+  { id: 'musica', label: 'Música y ambiente' },
+  { id: 'temas', label: 'Personalización y Tableros' },
+  { id: 'novedades', label: 'Novedades' }
 ];
+
+const NEWS_INDEX = navItems.length - 1;
 
 const getTargetScroll = (index: number, st: any) => {
   if (index === 0) return 0;
+  if (index === NEWS_INDEX) {
+    const news = document.getElementById("novedades");
+    return news ? news.getBoundingClientRect().top + window.scrollY - 60 : 0;
+  }
   if (!st) return 0;
   
   const start = st.start;
@@ -62,36 +70,44 @@ const getTargetScroll = (index: number, st: any) => {
   return 0;
 };
 
-const featuresData = [
+const SCREENSHOTS = {
+  tasks: { src: "/screenshots/tasks.png", alt: "Calendario mensual con las tareas y sus recordatorios", width: 1570, height: 819, sizes: "(min-width: 768px) 750px, 95vw" },
+  pomodoro: { src: "/screenshots/pomodoro.png", alt: "Temporizador Pomodoro de una tarea", width: 1064, height: 662, sizes: "(min-width: 768px) 750px, 95vw" },
+  audio: { src: "/screenshots/audio.png", alt: "Mezclador de sonidos de ambiente y playlist de Spotify", width: 739, height: 863, sizes: "(min-width: 768px) 750px, 95vw" },
+  themes: { src: "/screenshots/themes.png", alt: "Selector de temas de color", width: 669, height: 359, sizes: "(min-width: 768px) 750px, 95vw" },
+  shared: { src: "/screenshots/shared.png", alt: "Tablero compartido de solo lectura", width: 1271, height: 638, sizes: "(min-width: 768px) 750px, 95vw" },
+}
+
+const featuresData: { title: string; description: string; bullets: string[]; images: (keyof typeof SCREENSHOTS)[]; imageClass: string; imageHoverClass: string }[] = [
   {
     title: "Gestión de tareas y calendario.",
-    description: "Visualiza tus compromisos, organiza subtareas y asigna fechas de entrega en un solo lugar. Una vista de calendario integrada te permite planificar tu semana sin salir de tu flujo de trabajo.",
-    bullets: ["Listas y etiquetas personalizadas.", "Vista mensual y semanal nativa."],
-    images: ["/screenshots/tasks.png"],
+    description: "Apunta lo que tienes que hacer, divídelo en subtareas y ponle fecha. El calendario te enseña el mes o la semana completa, y puedes añadir recordatorios.",
+    bullets: ["Vistas Hoy, Kanban y Lista.", "Calendario por mes o por semana."],
+    images: ["tasks"],
     imageClass: "scale-100 origin-center",
     imageHoverClass: "group-hover:scale-[1.03]"
   },
   {
     title: "Método Pomodoro integrado.",
-    description: "Temporizadores de concentración y descansos integrados directamente en tu lista de tareas. Mide tu tiempo real de trabajo y mantén el enfoque sin depender de aplicaciones externas.",
-    bullets: ["Temporizadores configurables.", "Notificaciones de descanso."],
-    images: ["/screenshots/pomodoro.png"],
+    description: "Inicia un Pomodoro o un cronómetro desde cualquier tarea. Tempo guarda el tiempo que le dedicas y te lo enseña en tus estadísticas.",
+    bullets: ["Ciclos y descansos a tu medida.", "Tiempo de enfoque por día y por tarea."],
+    images: ["pomodoro"],
     imageClass: "scale-100 origin-center",
     imageHoverClass: "group-hover:scale-[1.03]"
   },
   {
-    title: "Entorno inmersivo.",
-    description: "Entra en la zona con controles de entorno integrados. Vincula tu cuenta de Spotify para controlar tu música o reproduce sonidos ambientales (lluvia, cafetería, lo-fi) directamente desde la interfaz.",
-    bullets: ["Reproductor nativo de Spotify.", "Mezclador de ruido blanco."],
-    images: ["/screenshots/audio.png"],
+    title: "Música y ambiente.",
+    description: "Mezcla lluvia, agua, canto de pájaros y chimenea al volumen que quieras, o pega el enlace de tu playlist de Spotify y escúchala sin salir de Tempo.",
+    bullets: ["Cuatro sonidos que puedes combinar.", "Tu playlist de Spotify, integrada."],
+    images: ["audio"],
     imageClass: "scale-100 origin-center",
     imageHoverClass: "group-hover:scale-[1.03]"
   },
   {
     title: "Personalización y tableros compartidos.",
-    description: "Haz que Tempo sea verdaderamente tuyo con paletas de colores dinámicas (como Midnight, Forest u Ocean). Además, puedes generar enlaces públicos de tus tableros para compartir tu estado o progreso de solo lectura.",
-    bullets: ["Múltiples temas de Glassmorphism.", "Vistas compartidas seguras."],
-    images: ["/screenshots/themes.png", "/screenshots/shared.png"],
+    description: "Elige entre seis temas de color y ponte un avatar. Si quieres enseñar cómo vas, comparte tu tablero con un enlace: quien lo abra puede verlo, pero no cambiar nada.",
+    bullets: ["Seis temas de color.", "Enlace de solo lectura, sin cuenta."],
+    images: ["themes", "shared"],
     imageClass: "scale-100 origin-center",
     imageHoverClass: "group-hover:scale-[1.03]"
   }
@@ -136,10 +152,17 @@ export default function Home() {
     }, pinContainerRef);
 
     const handleScroll = () => {
+       const news = document.getElementById("novedades");
+       const isInNews = news !== null && news.getBoundingClientRect().top < window.innerHeight / 2;
        const scrollY = window.scrollY;
        const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
        setScrollProgress(maxScroll > 0 ? scrollY / maxScroll : 0);
        setIsHeaderVisible(scrollY > 50);
+
+       if (isInNews) {
+          setActiveNavIndex(NEWS_INDEX);
+          return;
+       }
 
        const st = scrollTriggerRef.current;
        if (!st) {
@@ -176,10 +199,10 @@ export default function Home() {
   return (
     <SmoothScroll>
       <TempoIntro />
-      <div className="min-h-screen theme-midnight relative bg-[#0a0a0a] text-foreground font-sans overflow-x-hidden">
+      <div className="min-h-screen theme-midnight relative bg-[#0a0a0a] text-foreground overflow-x-hidden">
       
       {/* Vertical Navigation Indicator */}
-      <div className="hidden lg:flex fixed left-8 top-1/2 -translate-y-1/2 z-[110] flex-col items-center gap-6 group/nav opacity-50 hover:opacity-100 transition-opacity duration-500 py-4">
+      <div className="hidden min-[1440px]:flex fixed left-8 top-1/2 -translate-y-1/2 z-[110] flex-col items-center gap-6 group/nav opacity-50 hover:opacity-100 transition-opacity duration-500 py-4">
         {/* The connecting line (background) */}
         <div className="absolute top-8 bottom-8 left-1/2 -translate-x-1/2 w-[2px] bg-white/10 -z-10" />
         
@@ -187,8 +210,10 @@ export default function Home() {
         <div className="absolute top-8 left-1/2 -translate-x-1/2 w-[2px] bg-white/60 -z-10 transition-all duration-100 ease-out" style={{ height: `calc(${scrollProgress} * (100% - 64px))` }} />
 
         {navItems.map((item, i) => (
-          <div 
+          <button
             key={i}
+            type="button"
+            aria-label={item.label}
             className="relative flex items-center justify-center cursor-pointer w-8 h-8"
             onClick={() => {
               const targetY = getTargetScroll(i, scrollTriggerRef.current);
@@ -206,7 +231,7 @@ export default function Home() {
                  ? 'bg-white scale-[1.3] shadow-[0_0_15px_rgba(255,255,255,1)]' 
                  : (activeNavIndex > i ? 'bg-white/60' : 'bg-white/20 hover:bg-white/50 hover:scale-110')
              }`} />
-          </div>
+          </button>
         ))}
       </div>
 
@@ -221,7 +246,7 @@ export default function Home() {
 
       <div className="relative z-10 flex flex-col min-h-screen">
         {/* Header / Navbar */}
-        <header className={`fixed top-0 left-0 right-0 z-[100] w-full py-4 px-6 md:px-12 transition-all duration-500 ease-out ${
+        <header className={`fixed top-0 left-0 right-0 z-[100] w-full py-4 px-4 sm:px-6 md:px-12 transition-all duration-500 ease-out ${
           isHeaderVisible ? "bg-[#0a0a0a]/60 backdrop-blur-lg border-b border-white/5" : "bg-transparent border-transparent"
         }`}>
           <div className="flex h-14 items-center justify-between max-w-7xl mx-auto w-full">
@@ -233,13 +258,16 @@ export default function Home() {
                 height={32} 
                 className="transition-all duration-300 group-hover:scale-110 group-hover:drop-shadow-[0_0_12px_rgba(255,255,255,0.8)]" 
               />
-              <span className="font-bold text-xl tracking-wide text-white transition-all duration-300 drop-shadow-md group-hover:drop-shadow-[0_0_12px_rgba(255,255,255,0.8)]">
+              <span className="max-[359px]:hidden font-bold text-xl tracking-wide text-white transition-all duration-300 drop-shadow-md group-hover:drop-shadow-[0_0_12px_rgba(255,255,255,0.8)]">
                 Tempo
               </span>
             </div>
             
-            <nav className="flex items-center gap-4">
-              <Link href="/auth/login" className="text-sm font-medium text-muted-foreground hover:text-white transition-colors hidden sm:block">
+            <nav className="flex items-center gap-3 sm:gap-4">
+              <a href="#novedades" className="text-sm font-medium text-muted-foreground hover:text-white transition-colors hidden sm:block">
+                Novedades
+              </a>
+              <Link href="/auth/login" className="text-sm font-medium text-muted-foreground hover:text-white transition-colors">
                 Iniciar sesión
               </Link>
               <Link href="/auth/sign-up">
@@ -268,10 +296,10 @@ export default function Home() {
                 />
               </div>
               <h1 className="text-4xl md:text-6xl font-extrabold tracking-tight text-white text-balance leading-tight drop-shadow-sm">
-                Un entorno unificado para gestionar tareas, controlar tiempos y organizar tu día.
+                Escribe tus tareas como las piensas.
               </h1>
               <p className="text-lg md:text-xl text-muted-foreground leading-relaxed text-balance mx-auto max-w-2xl mt-4">
-                Tempo combina gestión de proyectos, técnica Pomodoro, calendario y controles de entorno (Spotify y sonidos ambientales) en una sola interfaz diseñada para el enfoque profundo.
+                Tempo entiende «entregar informe mañana 5pm», te muestra qué toca hoy y te acompaña con calendario, Pomodoro y música cuando quieras concentrarte.
               </p>
               <div className="flex flex-col sm:flex-row items-center justify-center gap-4 pt-6">
                 <Link href="/auth/sign-up" className="w-full sm:w-auto">
@@ -280,6 +308,9 @@ export default function Home() {
                     <ArrowRight className="ml-2 h-4 w-4 group-hover:translate-x-1 transition-transform" />
                   </Button>
                 </Link>
+                <Button asChild size="lg" variant="ghost" className="w-full sm:w-auto h-12 px-6 rounded-full text-base font-medium text-white/80 hover:bg-white/10 hover:text-white">
+                  <a href="#novedades">Ver novedades</a>
+                </Button>
               </div>
             </div>
 
@@ -327,16 +358,13 @@ export default function Home() {
                 }}
               >
                 <div className="bg-[#121214] rounded-xl md:rounded-[1.5rem] border border-white/5 overflow-hidden aspect-[16/10] relative">
-                  {/* Fallback color/skeleton before image loads */}
-                  <div className="absolute inset-0 bg-white/5 flex items-center justify-center text-muted-foreground text-sm">
-                    [Captura de Pantalla: Dashboard Principal]
-                  </div>
-                  {/* Imagen real (reemplazar la fuente cuando esté en public/) */}
-                  <img 
-                    src="/screenshots/dashboard.png" 
-                    alt="Dashboard de Tempo" 
-                    className="absolute inset-0 w-full h-full object-cover object-top"
-                    onError={(e) => e.currentTarget.style.display = 'none'}
+                  <Image
+                    src="/screenshots/dashboard-hoy.png"
+                    alt="Vista Hoy de Tempo, con las tareas atrasadas, las de hoy y las próximas"
+                    fill
+                    priority
+                    sizes="(min-width: 1200px) 1100px, 95vw"
+                    className="object-cover object-top"
                   />
                 </div>
               </div>
@@ -397,19 +425,13 @@ export default function Home() {
                     >
                       {feature.images.length === 1 ? (
                         <div className="group glass-panel w-fit mx-auto p-2 rounded-2xl md:rounded-[2rem] border border-white/10 shadow-2xl overflow-hidden relative transition-all duration-500 hover:scale-[1.03] hover:border-white/30 hover:shadow-[0_0_40px_rgba(255,255,255,0.15)]">
-                          <div className="absolute inset-0 bg-white/5 flex items-center justify-center text-muted-foreground text-sm z-0">
-                            [Captura de Pantalla]
-                          </div>
-                          <img src={feature.images[0]} alt={feature.title} className={`relative z-10 w-auto h-auto max-w-full max-h-[550px] object-contain rounded-xl md:rounded-[1.5rem] transition-transform duration-700 ${feature.imageClass} ${feature.imageHoverClass}`} onError={(e) => e.currentTarget.style.display = 'none'} />
+                          <Image {...SCREENSHOTS[feature.images[0]]} className={`relative z-10 w-auto h-auto max-w-full max-h-[550px] object-contain rounded-xl md:rounded-[1.5rem] transition-transform duration-700 ${feature.imageClass} ${feature.imageHoverClass}`} />
                         </div>
                       ) : (
                         <div className="flex flex-col gap-6 h-full justify-center">
                           {feature.images.map((img, imgIdx) => (
                             <div key={imgIdx} className="group glass-panel w-fit mx-auto p-2 rounded-2xl border border-white/10 shadow-xl overflow-hidden relative min-h-[150px] flex flex-col justify-center transition-all duration-500 hover:scale-[1.03] hover:border-white/30 hover:shadow-[0_0_40px_rgba(255,255,255,0.15)]">
-                              <div className="absolute inset-0 bg-white/5 flex items-center justify-center text-muted-foreground text-xs text-center p-4 z-0">
-                                [Captura de Pantalla]
-                              </div>
-                              <img src={img} alt={feature.title} className={`relative z-10 w-auto h-auto max-w-full max-h-[250px] object-contain rounded-xl transition-transform duration-700 ${feature.imageClass} ${feature.imageHoverClass}`} onError={(e) => e.currentTarget.style.display = 'none'} />
+                              <Image {...SCREENSHOTS[img]} className={`relative z-10 w-auto h-auto max-w-full max-h-[250px] object-contain rounded-xl transition-transform duration-700 ${feature.imageClass} ${feature.imageHoverClass}`} />
                             </div>
                           ))}
                         </div>
@@ -444,13 +466,13 @@ export default function Home() {
                     <div className="w-full">
                       {feature.images.length === 1 ? (
                         <div className="group/img glass-panel w-fit mx-auto p-2 rounded-2xl border border-white/10 shadow-xl overflow-hidden relative transition-all duration-500 hover:scale-[1.03] hover:border-white/30 hover:shadow-[0_0_40px_rgba(255,255,255,0.15)]">
-                          <img src={feature.images[0]} alt={feature.title} className={`relative z-10 w-auto h-auto max-w-full max-h-[60vh] object-contain rounded-xl transition-transform duration-700 ${feature.imageClass.replace('group-hover', 'group-hover/img')} ${feature.imageHoverClass.replace('group-hover', 'group-hover/img')}`} onError={(e) => e.currentTarget.style.display = 'none'} />
+                          <Image {...SCREENSHOTS[feature.images[0]]} className={`relative z-10 w-auto h-auto max-w-full max-h-[60vh] object-contain rounded-xl transition-transform duration-700 ${feature.imageClass.replace('group-hover', 'group-hover/img')} ${feature.imageHoverClass.replace('group-hover', 'group-hover/img')}`} />
                         </div>
                       ) : (
                         <div className="flex flex-col gap-6">
                           {feature.images.map((img, imgIdx) => (
                             <div key={imgIdx} className="group/img glass-panel w-fit mx-auto p-2 rounded-2xl border border-white/10 shadow-xl overflow-hidden relative transition-all duration-500 hover:scale-[1.03] hover:border-white/30 hover:shadow-[0_0_40px_rgba(255,255,255,0.15)]">
-                              <img src={img} alt={feature.title} className={`relative z-10 w-auto h-auto max-w-full max-h-[30vh] object-contain rounded-xl transition-transform duration-700 ${feature.imageClass.replace('group-hover', 'group-hover/img')} ${feature.imageHoverClass.replace('group-hover', 'group-hover/img')}`} onError={(e) => e.currentTarget.style.display = 'none'} />
+                              <Image {...SCREENSHOTS[img]} className={`relative z-10 w-auto h-auto max-w-full max-h-[30vh] object-contain rounded-xl transition-transform duration-700 ${feature.imageClass.replace('group-hover', 'group-hover/img')} ${feature.imageHoverClass.replace('group-hover', 'group-hover/img')}`} />
                             </div>
                           ))}
                         </div>
@@ -462,6 +484,7 @@ export default function Home() {
             </div>
           </section>
 
+          <WhatsNew />
         </main>
 
         {/* Footer */}

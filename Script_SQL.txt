@@ -62,7 +62,7 @@ create table pomodoro_sessions (
 
 create table reminders (
   id uuid primary key default gen_random_uuid(),
-  task_id uuid references tasks(id) on delete cascade drop not null,
+  task_id uuid references tasks(id) on delete cascade,
   user_id uuid references auth.users(id) on delete cascade,
 
   remind_at timestamptz not null,
