@@ -21,14 +21,14 @@ export const metadata: Metadata = {
     title: "Tempo - Organizador de Tareas y Productividad",
     description: "Escribe tus tareas como las piensas. Tempo entiende la fecha y te muestra qué toca hoy.",
     siteName: "Tempo",
-    images: ["/screenshots/dashboard-hoy.png"],
+    images: ["/screenshots/vista-hoy.png"],
   },
   twitter: {
     card: "summary_large_image",
     title: "Tempo - Organizador de Tareas y Productividad",
     description: "Escribe tus tareas como las piensas. Tempo entiende la fecha y te muestra qué toca hoy.",
     creator: "@ItsLouis30",
-    images: ["/screenshots/dashboard-hoy.png"],
+    images: ["/screenshots/vista-hoy.png"],
   },
   robots: {
     index: true,

@@ -8,6 +8,7 @@ import { Github, ArrowRight, CheckCircle2, Timer, Music } from "lucide-react";
 import { gsap } from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { SmoothScroll } from "@/components/smooth-scroll";
+import { HeroScreenshots } from "@/components/landing/hero-screenshots";
 import { TempoIntro } from "@/components/landing/tempo-intro";
 import { WhatsNew } from "@/components/landing/whats-new";
 
@@ -350,24 +351,7 @@ export default function Home() {
                  </div>
               </div>
 
-              <div 
-                className="glass-panel p-2 md:p-4 rounded-2xl md:rounded-[2rem] border border-white/10 shadow-2xl relative z-10"
-                style={{ 
-                  maskImage: "linear-gradient(to bottom, black 60%, transparent 100%)", 
-                  WebkitMaskImage: "linear-gradient(to bottom, black 60%, transparent 100%)" 
-                }}
-              >
-                <div className="bg-[#121214] rounded-xl md:rounded-[1.5rem] border border-white/5 overflow-hidden aspect-[16/10] relative">
-                  <Image
-                    src="/screenshots/dashboard-hoy.png"
-                    alt="Vista Hoy de Tempo, con las tareas atrasadas, las de hoy y las próximas"
-                    fill
-                    priority
-                    sizes="(min-width: 1200px) 1100px, 95vw"
-                    className="object-cover object-top"
-                  />
-                </div>
-              </div>
+              <HeroScreenshots />
             </div>
           </section>
 
