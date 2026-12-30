@@ -9,6 +9,7 @@ import { gsap } from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { SmoothScroll } from "@/components/smooth-scroll";
 import { HeroScreenshots } from "@/components/landing/hero-screenshots";
+import { ScrollIndicator } from "@/components/landing/scroll-indicator";
 import { TempoIntro } from "@/components/landing/tempo-intro";
 import { WhatsNew } from "@/components/landing/whats-new";
 
@@ -40,36 +41,6 @@ function ScrollReveal({ children, className = "" }: { children: React.ReactNode,
     </div>
   );
 }
-
-const navItems = [
-  { id: 'hero', label: 'Inicio' },
-  { id: 'tareas', label: 'Gestión de tareas y Calendario' },
-  { id: 'pomodoro', label: 'Pomodoro' },
-  { id: 'musica', label: 'Música y ambiente' },
-  { id: 'temas', label: 'Personalización y Tableros' },
-  { id: 'novedades', label: 'Novedades' }
-];
-
-const NEWS_INDEX = navItems.length - 1;
-
-const getTargetScroll = (index: number, st: any) => {
-  if (index === 0) return 0;
-  if (index === NEWS_INDEX) {
-    const news = document.getElementById("novedades");
-    return news ? news.getBoundingClientRect().top + window.scrollY - 60 : 0;
-  }
-  if (!st) return 0;
-  
-  const start = st.start;
-  const distance = st.end - st.start;
-  
-  if (index === 1) return start;
-  if (index === 2) return start + distance * 0.25;
-  if (index === 3) return start + distance * 0.50;
-  if (index === 4) return start + distance * 0.75;
-  
-  return 0;
-};
 
 const SCREENSHOTS = {
   tasks: { src: "/screenshots/tasks.png", alt: "Calendario mensual con las tareas y sus recordatorios", width: 1570, height: 819, sizes: "(min-width: 768px) 750px, 95vw" },
@@ -116,19 +87,17 @@ const featuresData: { title: string; description: string; bullets: string[]; ima
 
 export default function Home() {
   const [activeSlide, setActiveSlide] = useState(0);
-  const [activeNavIndex, setActiveNavIndex] = useState(0);
-  const [scrollProgress, setScrollProgress] = useState(0);
   const [isHeaderVisible, setIsHeaderVisible] = useState(false);
   
   const pinContainerRef = useRef<HTMLDivElement>(null);
-  const scrollTriggerRef = useRef<any>(null);
+  const scrollTriggerRef = useRef<ScrollTrigger | null>(null);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
       gsap.registerPlugin(ScrollTrigger);
     }
     
-    let ctx = gsap.context(() => {
+    const ctx = gsap.context(() => {
       ScrollTrigger.matchMedia({
         "(min-width: 768px)": function() {
           const st = ScrollTrigger.create({
@@ -152,44 +121,10 @@ export default function Home() {
       });
     }, pinContainerRef);
 
-    const handleScroll = () => {
-       const news = document.getElementById("novedades");
-       const isInNews = news !== null && news.getBoundingClientRect().top < window.innerHeight / 2;
-       const scrollY = window.scrollY;
-       const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
-       setScrollProgress(maxScroll > 0 ? scrollY / maxScroll : 0);
-       setIsHeaderVisible(scrollY > 50);
-
-       if (isInNews) {
-          setActiveNavIndex(NEWS_INDEX);
-          return;
-       }
-
-       const st = scrollTriggerRef.current;
-       if (!st) {
-          if (scrollY < 500) setActiveNavIndex(0);
-          else setActiveNavIndex(1);
-          return;
-       }
-
-       const start = st.start;
-       const end = st.end;
-       
-       let newIdx = 0;
-       if (scrollY < start - 200) newIdx = 0;
-       else {
-         const p = st.progress;
-         if (p < 0.25) newIdx = 1;
-         else if (p < 0.50) newIdx = 2;
-         else if (p < 0.75) newIdx = 3;
-         else newIdx = 4;
-       }
-       setActiveNavIndex(newIdx);
-    };
+    const handleScroll = () => setIsHeaderVisible(window.scrollY > 50);
+    handleScroll();
 
     window.addEventListener("scroll", handleScroll, { passive: true });
-    // Initial call after a tiny delay to allow GSAP to calculate start/end
-    setTimeout(handleScroll, 100);
 
     return () => {
       window.removeEventListener("scroll", handleScroll);
@@ -202,39 +137,7 @@ export default function Home() {
       <TempoIntro />
       <div className="min-h-screen theme-midnight relative bg-[#0a0a0a] text-foreground overflow-x-hidden">
       
-      {/* Vertical Navigation Indicator */}
-      <div className="hidden min-[1440px]:flex fixed left-8 top-1/2 -translate-y-1/2 z-[110] flex-col items-center gap-6 group/nav opacity-50 hover:opacity-100 transition-opacity duration-500 py-4">
-        {/* The connecting line (background) */}
-        <div className="absolute top-8 bottom-8 left-1/2 -translate-x-1/2 w-[2px] bg-white/10 -z-10" />
-        
-        {/* The filling line */}
-        <div className="absolute top-8 left-1/2 -translate-x-1/2 w-[2px] bg-white/60 -z-10 transition-all duration-100 ease-out" style={{ height: `calc(${scrollProgress} * (100% - 64px))` }} />
-
-        {navItems.map((item, i) => (
-          <button
-            key={i}
-            type="button"
-            aria-label={item.label}
-            className="relative flex items-center justify-center cursor-pointer w-8 h-8"
-            onClick={() => {
-              const targetY = getTargetScroll(i, scrollTriggerRef.current);
-              window.scrollTo({ top: targetY, behavior: 'smooth' });
-            }}
-          >
-             {/* Tooltip */}
-             <div className="absolute left-10 px-3 py-1.5 rounded-md bg-[#121214]/90 backdrop-blur-md border border-white/10 text-white/90 text-sm font-medium whitespace-nowrap opacity-0 group-hover/nav:opacity-100 -translate-x-4 group-hover/nav:translate-x-0 transition-all duration-300 pointer-events-none shadow-lg">
-                {item.label}
-             </div>
-             
-             {/* Dot */}
-             <div className={`w-3 h-3 rounded-full transition-all duration-500 ${
-               activeNavIndex === i 
-                 ? 'bg-white scale-[1.3] shadow-[0_0_15px_rgba(255,255,255,1)]' 
-                 : (activeNavIndex > i ? 'bg-white/60' : 'bg-white/20 hover:bg-white/50 hover:scale-110')
-             }`} />
-          </button>
-        ))}
-      </div>
+      <ScrollIndicator slidesRef={scrollTriggerRef} />
 
       {/* Background Gradient */}
       <div 
@@ -265,7 +168,7 @@ export default function Home() {
             </div>
             
             <nav className="flex items-center gap-3 sm:gap-4">
-              <a href="#novedades" className="text-sm font-medium text-muted-foreground hover:text-white transition-colors hidden sm:block">
+              <a href="#novedades" className="text-sm font-medium text-muted-foreground hover:text-white transition-colors hidden sm:block sm:mr-4 md:mr-6">
                 Novedades
               </a>
               <Link href="/auth/login" className="text-sm font-medium text-muted-foreground hover:text-white transition-colors">

@@ -27,7 +27,7 @@ export function WhatsNew() {
   return (
     <section id="novedades" aria-labelledby="novedades-title" className="relative z-20 w-full scroll-mt-20 bg-[#0a0a0a] px-4 py-20 md:px-12 md:py-28">
       <div className="mx-auto max-w-6xl">
-        <p className="text-sm font-medium text-[#FCEE8E]">Tempo 2.0 · Diciembre de 2026</p>
+        <p className="text-sm font-medium text-white/60">Tempo 2.0 · Diciembre de 2026</p>
         <h2 id="novedades-title" className="mt-3 text-3xl font-bold tracking-tight text-white md:text-5xl">
           Lo nuevo en Tempo
         </h2>
