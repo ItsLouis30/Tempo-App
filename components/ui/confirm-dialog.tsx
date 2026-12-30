@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef } from "react"
+import { useEffect, useId, useRef } from "react"
 
 interface ConfirmDialogProps {
   open: boolean
@@ -23,6 +23,7 @@ export function ConfirmDialog({
   onCancel,
 }: ConfirmDialogProps) {
   const ref = useRef<HTMLDialogElement>(null)
+  const id = useId()
 
   useEffect(() => {
     const dialog = ref.current
@@ -34,8 +35,8 @@ export function ConfirmDialog({
   return (
     <dialog
       ref={ref}
-      aria-labelledby="confirm-dialog-title"
-      aria-describedby="confirm-dialog-description"
+      aria-labelledby={`${id}-title`}
+      aria-describedby={`${id}-description`}
       onCancel={(e) => {
         e.preventDefault()
         if (!isLoading) onCancel()
@@ -47,10 +48,10 @@ export function ConfirmDialog({
       className="!m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border border-white/10 bg-[#1C1C1E] p-0 text-white shadow-2xl backdrop:bg-black/60 backdrop:backdrop-blur-sm"
     >
       <div className="space-y-4 p-6">
-        <h3 id="confirm-dialog-title" className="text-lg font-semibold break-words">
+        <h3 id={`${id}-title`} className="text-lg font-semibold break-words">
           {title}
         </h3>
-        <p id="confirm-dialog-description" className="text-sm text-white/60">
+        <p id={`${id}-description`} className="text-sm text-white/60">
           {description}
         </p>
         <div className="flex justify-end gap-3 pt-2">

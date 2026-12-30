@@ -10,8 +10,11 @@ import { SortableTask, TaskDnd, TaskDragHandle, TaskDropZone } from "@/component
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { RecurrenceLabel } from "@/components/tasks/recurrence-label"
 import { SubtaskList, SubtaskToggle } from "@/components/tasks/subtasks"
+import { TagForm } from "@/components/tasks/tag-form"
+import { TagManager } from "@/components/tasks/tag-manager"
 import { TodayView } from "@/components/tasks/today-view"
 import { useSubtasks } from "@/hooks/use-subtasks"
+import { type TagValues, useTags } from "@/hooks/use-tags"
 import { useTaskStatus } from "@/hooks/use-task-status"
 import { type TaskView, useTaskView } from "@/hooks/use-task-view"
 import { parseTaskDate } from "@/lib/parse-task-date"
@@ -20,6 +23,7 @@ import { describeRecurrence, RECURRENCE_OPTIONS, type Recurrence } from "@/lib/r
 import { planTaskMove } from "@/lib/task-order"
 
 import { useRef, useState } from "react"
+import { createPortal } from "react-dom"
 import { Plus, Calendar, ChevronDown, ChevronUp, X, Pencil, Pause, Timer, FileText, Clock, Search, Filter, LayoutGrid, List, SlidersHorizontal, Sun, CalendarCheck } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -39,14 +43,6 @@ const supabase = createBrowserClient(
   process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!
 )
 
-const TAG_COLORS = [
-  { name: "coral", value: "#F28B82" },
-  { name: "mint", value: "#A8E6CF" },
-  { name: "yellow", value: "#FFF59D" },
-  { name: "lavender", value: "#D7AEFB" },
-  { name: "skyblue", value: "#A7C7E7" },
-]
-
 async function fetchTasks(userId: string): Promise<Task[]> {
   // Las etiquetas vienen en la misma consulta, a través de task_tags
   const { data, error } = await supabase
@@ -62,20 +58,6 @@ async function fetchTasks(userId: string): Promise<Task[]> {
   }
 
   return data
-}
-
-async function fetchUserTags(userId: string): Promise<Tag[]> {
-  const { data, error } = await supabase
-    .from("tags")
-    .select("*")
-    .eq("user_id", userId)
-    .order("name", { ascending: true })
-
-  if (error) {
-    console.error("Error fetching tags:", error)
-    return []
-  }
-  return data || []
 }
 
 type TabType = "descripcion" | "fecha" | "etiquetas"
@@ -122,9 +104,7 @@ export function TaskList({ userId }: TaskListProps) {
   const [showTagModal, setShowTagModal] = useState(false)
   const [showNewTagModal, setShowNewTagModal] = useState(false)
   const [tagSearchQuery, setTagSearchQuery] = useState("")
-  const [newTagName, setNewTagName] = useState("")
-  const [newTagColor, setNewTagColor] = useState(TAG_COLORS[0].value)
-  const [isCreatingTag, setIsCreatingTag] = useState(false)
+  const [isTagManagerOpen, setIsTagManagerOpen] = useState(false)
 
   // Tarea con la lista de subtareas abierta
   const [openSubtasksId, setOpenSubtasksId] = useState<string | null>(null)
@@ -142,18 +122,16 @@ export function TaskList({ userId }: TaskListProps) {
 
   const { showToast } = useRadixToast()
 
-  const { data: tasks = [], isLoading } = useSWR(
+  const { data: loadedTasks, isLoading } = useSWR(
     `tasks-${userId}`,
     () => fetchTasks(userId)
   )
+  const tasks = loadedTasks ?? []
 
   const { toggleComplete, celebrate, justCompletedId } = useTaskStatus(userId, tasks)
   const { isReady: hasSubtasks, getSubtasks, addSubtask, updateSubtask, removeSubtask } = useSubtasks(userId)
 
-  const { data: userTags = [] } = useSWR(
-    `tags-${userId}`,
-    () => fetchUserTags(userId)
-  )
+  const { tags: userTags, createTag } = useTags(userId)
 
   const processedTasks = tasks.filter(task => {
     // 1. Search Query
@@ -325,40 +303,31 @@ export function TaskList({ userId }: TaskListProps) {
     }
   }
 
-  const handleCreateTag = async () => {
-    if (!newTagName.trim()) return
-
-    setIsCreatingTag(true)
-    try {
-      const { data, error } = await supabase
-        .from("tags")
-        .insert({
-          user_id: userId,
-          name: newTagName.trim(),
-          color: newTagColor
-        })
-        .select()
-        .single()
-
-      if (error) {
-        console.error("Error creating tag:", error)
-        return
+  const handleCreateTag = async (values: TagValues) => {
+    const { tag, error } = await createTag(values)
+    if (tag) {
+      if (editingTaskId) {
+        setEditSelectedTags((current) => [...current, tag])
+      } else {
+        setSelectedTags((current) => [...current, tag])
       }
-
-      if (data) {
-        if (editingTaskId) {
-          setEditSelectedTags([...editSelectedTags, data])
-        } else {
-          setSelectedTags([...selectedTags, data])
-        }
-        setNewTagName("")
-        setNewTagColor(TAG_COLORS[0].value)
-        setShowNewTagModal(false)
-        mutate(`tags-${userId}`)
-      }
-    } finally {
-      setIsCreatingTag(false)
+      setShowNewTagModal(false)
     }
+    return error
+  }
+
+  // La tarea que se está escribiendo guarda su propia copia de las etiquetas elegidas
+  const handleTagUpdated = (tag: Tag) => {
+    const replace = (current: Tag[]) => current.map((t) => (t.id === tag.id ? tag : t))
+    setSelectedTags(replace)
+    setEditSelectedTags(replace)
+  }
+
+  const handleTagDeleted = (tagId: string) => {
+    const remove = (current: Tag[]) => current.filter((t) => t.id !== tagId)
+    setSelectedTags(remove)
+    setEditSelectedTags(remove)
+    setFilterTags((current) => current.filter((id) => id !== tagId))
   }
 
   const handleSelectTagFromModal = (tag: Tag) => {
@@ -1011,9 +980,18 @@ export function TaskList({ userId }: TaskListProps) {
                 </div>
 
                 {/* Tags */}
-                {userTags.length > 0 && (
-                  <div className="space-y-2">
-                    <label className="text-xs font-medium text-white/50 uppercase tracking-wider">Etiquetas</label>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-medium text-white/50 uppercase tracking-wider">Etiquetas</p>
+                    <button
+                      type="button"
+                      onClick={() => setIsTagManagerOpen(true)}
+                      className="text-xs text-white/60 underline underline-offset-2 transition-colors hover:text-white"
+                    >
+                      Administrar
+                    </button>
+                  </div>
+                  {userTags.length > 0 ? (
                     <div className="flex flex-wrap gap-2 max-h-32 overflow-y-auto pr-1">
                       {userTags.map((tag: Tag) => {
                         const isSelected = filterTags.includes(tag.id)
@@ -1029,8 +1007,10 @@ export function TaskList({ userId }: TaskListProps) {
                         )
                       })}
                     </div>
-                  </div>
-                )}
+                  ) : (
+                    <p className="text-xs text-white/50">Aún no tienes etiquetas.</p>
+                  )}
+                </div>
               </div>
             )}
           </div>
@@ -1308,8 +1288,8 @@ export function TaskList({ userId }: TaskListProps) {
         )}
       </div>
 
-      {/* Tag Selection Modal */}
-      {(showTagModal || showEditTagModal) && (
+      {/* Tag Selection Modal. Va en <body>: el desenfoque del panel descoloca lo que es "fixed" dentro de él */}
+      {(showTagModal || showEditTagModal) && createPortal(
         <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50">
           <div className="glass-panel p-5 w-full max-w-md mx-4 space-y-4">
             <h3 className="text-lg font-semibold text-white drop-shadow-md">Etiqueta</h3>
@@ -1336,14 +1316,22 @@ export function TaskList({ userId }: TaskListProps) {
               ))}
             </div>
 
-            {/* New Tag Button */}
-            <button
-              type="button"
-              onClick={() => setShowNewTagModal(true)}
-              className="text-white hover:text-white/80 transition-colors text-sm font-medium"
-            >
-              + Nueva etiqueta
-            </button>
+            <div className="flex items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => setShowNewTagModal(true)}
+                className="text-white hover:text-white/80 transition-colors text-sm font-medium"
+              >
+                + Nueva etiqueta
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsTagManagerOpen(true)}
+                className="text-sm text-white/60 underline underline-offset-2 transition-colors hover:text-white"
+              >
+                Administrar
+              </button>
+            </div>
 
             {/* Close button */}
             <div className="flex justify-end">
@@ -1360,64 +1348,29 @@ export function TaskList({ userId }: TaskListProps) {
               </Button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* New Tag Modal */}
-      {showNewTagModal && (
+      {showNewTagModal && createPortal(
         <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-[60]">
           <div className="glass-panel p-5 w-full max-w-md mx-4 space-y-4">
             <h3 className="text-lg font-semibold text-white">Nueva etiqueta</h3>
-            
-            <div className="space-y-2">
-              <p className="text-xs text-white/60">Nombre</p>
-              <Input
-                value={newTagName}
-                onChange={(e) => setNewTagName(e.target.value)}
-                className="bg-white/5 border-white/10 text-white focus-visible:ring-1 focus-visible:ring-white/30"
-              />
-            </div>
-
-            <div className="space-y-2">
-              <p className="text-xs text-white/60">Selecciona un color</p>
-              <div className="flex gap-2">
-                {TAG_COLORS.map((color) => (
-                  <button
-                    key={color.name}
-                    type="button"
-                    onClick={() => setNewTagColor(color.value)}
-                    className={`w-12 h-8 rounded-lg transition-all ${
-                      newTagColor === color.value ? "ring-2 ring-white ring-offset-2 ring-offset-background" : ""
-                    }`}
-                    style={{ backgroundColor: color.value }}
-                  />
-                ))}
-              </div>
-            </div>
-
-            <div className="flex gap-3 pt-2">
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  setShowNewTagModal(false)
-                  setNewTagName("")
-                  setNewTagColor(TAG_COLORS[0].value)
-                }}
-                className="bg-white/10 hover:bg-white/20 border border-white/10 text-white"
-              >
-                Cancelar
-              </Button>
-              <Button
-                onClick={handleCreateTag}
-                disabled={!newTagName.trim() || isCreatingTag}
-                className="bg-[#FCEE8E] hover:bg-[#FCEE8E]/90 text-black font-medium border-none"
-              >
-                {isCreatingTag ? "Guardando..." : "Guardar"}
-              </Button>
-            </div>
+            <TagForm onSave={handleCreateTag} onCancel={() => setShowNewTagModal(false)} />
           </div>
-        </div>
+        </div>,
+        document.body
       )}
+
+      <TagManager
+        userId={userId}
+        tasks={loadedTasks}
+        open={isTagManagerOpen}
+        onClose={() => setIsTagManagerOpen(false)}
+        onUpdated={handleTagUpdated}
+        onDeleted={handleTagDeleted}
+      />
 
       {selectedTaskIdForNotes && (
         <TaskNotesModal

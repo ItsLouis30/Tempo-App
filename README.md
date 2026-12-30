@@ -148,7 +148,7 @@ Si no escribes ninguna, vence en 3 días. Con **Detalles** puedes elegir a mano 
 ### Organizarlas
 
 - **Tres vistas:** Hoy, Kanban y Lista. Tempo recuerda la última que usaste.
-- **Prioridad** alta, media o baja, y **etiquetas** de colores que creas tú.
+- **Prioridad** alta, media o baja, y **etiquetas** de colores que creas tú. Con **Administrar**, en los filtros o al elegir etiqueta, puedes renombrarlas, cambiarles el color o eliminarlas.
 - **Subtareas** para dividir algo grande en pasos.
 - **Anotaciones** en cada tarea, y un bloc de **notas rápidas** en el panel.
 - **Búsqueda y filtros** por prioridad, fecha y etiquetas.
