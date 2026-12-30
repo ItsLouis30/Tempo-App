@@ -1024,7 +1024,7 @@ export function TaskList({ userId }: TaskListProps) {
               type="button"
               aria-pressed={viewMode === id}
               onClick={() => setViewMode(id)}
-              className={`flex flex-1 items-center justify-center gap-2 px-4 py-1.5 rounded-full text-sm font-medium transition-all ${
+              className={`flex flex-1 items-center justify-center gap-1.5 px-2 py-1.5 sm:gap-2 sm:px-4 rounded-full text-sm font-medium transition-all ${
                 viewMode === id ? "bg-white text-black shadow-sm" : "text-white/70 hover:text-white"
               }`}
             >
@@ -1081,13 +1081,17 @@ export function TaskList({ userId }: TaskListProps) {
                 <TaskDropZone id="list" taskIds={groups.list} className="flex flex-col gap-2">
             {toTasks(groups.list).map(task => (
               <SortableTask key={task.id} id={task.id} className={`glass-card p-4 group shadow-sm hover:shadow-md ${task.id === justCompletedId ? "task-completed" : ""}`}>
-                <div className="flex items-center justify-between">
-                  <div className="flex min-w-0 items-center gap-4 flex-1">
-                    <TaskDragHandle title={task.title} />
+                {/* En el celular el nombre ocupa todo el ancho y las acciones van abajo, junto a los datos */}
+                <div className="relative flex items-center justify-between">
+                  <div className="flex min-w-0 items-start gap-3 flex-1 sm:items-center sm:gap-4">
+                    {/* En el celular se arrastra manteniendo pulsada la tarjeta */}
+                    <div className="hidden sm:flex">
+                      <TaskDragHandle title={task.title} />
+                    </div>
                     <Checkbox
                       checked={task.status === "done"}
                       onCheckedChange={() => toggleComplete(task)}
-                      className="h-5 w-5 rounded border-2 border-white/20 data-[state=checked]:bg-[#FCEE8E] data-[state=checked]:border-[#FCEE8E] data-[state=checked]:text-black"
+                      className="h-5 w-5 rounded border-2 border-white/20 data-[state=checked]:bg-[#FCEE8E] data-[state=checked]:border-[#FCEE8E] data-[state=checked]:text-black mt-0.5 sm:mt-0"
                     />
                     <div className="min-w-0 flex-1 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-6">
                       <div className="flex min-w-0 flex-col gap-0.5 flex-1 break-words">
@@ -1101,8 +1105,8 @@ export function TaskList({ userId }: TaskListProps) {
                         )}
                       </div>
                     
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:shrink-0">
-                        {renderSubtaskToggle(task)}
+                      <div className="flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1 pr-20 sm:shrink-0 sm:gap-x-3 sm:pr-0">
+                        <div className="hidden sm:flex sm:empty:hidden">{renderSubtaskToggle(task)}</div>
                         {task.priority && (
                           <span className={`text-[10px] uppercase tracking-wider font-bold px-2 py-0.5 rounded border ${
                             task.priority === 1 ? "bg-red-500/20 text-red-400 border-red-500/30" : 
@@ -1132,16 +1136,17 @@ export function TaskList({ userId }: TaskListProps) {
                     </div>
                   </div>
                 
-                  <div className="flex shrink-0 flex-col items-center sm:flex-row sm:gap-2 transition-opacity group-hover:opacity-100 focus-within:opacity-100 [@media(hover:hover)]:opacity-0">
-                     <button onClick={() => handleStartEdit(task)} className="p-2 text-white/50 hover:text-white hover:bg-white/10 rounded-full transition-colors">
+                  <div className="absolute -right-2 bottom-0 flex shrink-0 items-center sm:static sm:gap-2 transition-opacity group-hover:opacity-100 focus-within:opacity-100 [@media(hover:hover)]:opacity-0">
+                     <div className="flex sm:hidden">{renderSubtaskToggle(task)}</div>
+                     <button type="button" aria-label={`Editar ${task.title}`} onClick={() => handleStartEdit(task)} className="p-2 text-white/50 hover:text-white hover:bg-white/10 rounded-full transition-colors">
                        <Pencil className="w-4 h-4" />
                      </button>
-                     <button onClick={() => setTaskToDelete(task)} className="p-2 text-white/50 hover:text-red-400 hover:bg-white/10 rounded-full transition-colors">
+                     <button type="button" aria-label={`Eliminar ${task.title}`} onClick={() => setTaskToDelete(task)} className="p-2 text-white/50 hover:text-red-400 hover:bg-white/10 rounded-full transition-colors">
                        <X className="w-4 h-4" />
                      </button>
                   </div>
                 </div>
-                <div className="mt-3 border-t border-white/10 pl-9 pt-2 empty:hidden">{renderSubtasks(task)}</div>
+                <div className="mt-3 border-t border-white/10 pt-2 empty:hidden sm:pl-9">{renderSubtasks(task)}</div>
               </SortableTask>
             ))}
                 </TaskDropZone>

@@ -34,7 +34,7 @@ async function DashboardContent() {
 
   return (
     <div className="min-h-[calc(100vh-4rem)] p-4 md:p-6 lg:p-8">
-      <div className="max-w-[1400px] mx-auto glass-panel p-6 md:p-8 min-h-[85vh] space-y-8">
+      <div className="max-w-[1400px] mx-auto glass-panel p-4 sm:p-6 md:p-8 min-h-[85vh] space-y-8">
         <WelcomeHeader firstName={firstName} {...getVisit()} />
         <TaskList userId={user.id} />
       </div>
